@@ -2,7 +2,6 @@ package smtp
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"chameth.com/goplum"
+	xsmtp "chameth.com/x/smtp"
 	"github.com/go-viper/mapstructure/v2"
 )
 
@@ -42,12 +42,16 @@ type SendAlert struct {
 }
 
 func (s SendAlert) Send(details goplum.AlertDetails) error {
+	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+	defer cancel()
+
 	host, _, _ := net.SplitHostPort(s.Server)
-	return sendMail(
+	return xsmtp.SendMail(
+		ctx,
 		s.Server,
 		smtp.PlainAuth("", s.Username, s.Password, host),
 		s.From,
-		s.To,
+		[]string{s.To},
 		[]byte(
 			fmt.Sprintf(
 				"To: %s\r\nSubject: %s\r\nFrom: %s\r\n\r\n%s\r\n",
@@ -70,70 +74,6 @@ func subject(text string) string {
 }
 
 var sendTimeout = 20 * time.Second
-
-// sendMail behaves like smtp.SendMail, but bounds the whole exchange by sendTimeout.
-func sendMail(addr string, auth smtp.Auth, from, to string, msg []byte) error {
-	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
-	defer cancel()
-
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-
-	if err := conn.SetDeadline(time.Now().Add(sendTimeout)); err != nil {
-		return err
-	}
-
-	host, _, _ := net.SplitHostPort(addr)
-	c, err := smtp.NewClient(conn, host)
-	if err != nil {
-		return err
-	}
-	defer c.Close()
-
-	if err := c.Hello("localhost"); err != nil {
-		return err
-	}
-
-	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(&tls.Config{ServerName: host}); err != nil {
-			return err
-		}
-	}
-
-	if ok, _ := c.Extension("AUTH"); !ok {
-		return errors.New("smtp: server doesn't support AUTH")
-	}
-
-	if err := c.Auth(auth); err != nil {
-		return err
-	}
-
-	if err := c.Mail(from); err != nil {
-		return err
-	}
-
-	if err := c.Rcpt(to); err != nil {
-		return err
-	}
-
-	w, err := c.Data()
-	if err != nil {
-		return err
-	}
-
-	if _, err := w.Write(msg); err != nil {
-		return err
-	}
-
-	if err := w.Close(); err != nil {
-		return err
-	}
-
-	return c.Quit()
-}
 
 var basicEmailRegex = regexp.MustCompile(`^[^@]+@[^@]+$`)
 
