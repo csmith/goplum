@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"sync"
 	"time"
 
 	"chameth.com/goplum/api"
@@ -168,19 +169,24 @@ func (s *GrpcServer) ResumeCheck(_ context.Context, name *api.CheckName) (*api.C
 // CA. With OIDC, clients may present either a valid bearer token or, if the CA certificate exists, a certificate.
 func (s *GrpcServer) serverOptions() ([]grpc.ServerOption, error) {
 	if *oidcIssuer == "" && *oidcAudience == "" {
-		certs, pool, err := api.LoadCertificates(*localCert, *localKey, *caCert)
+		certs, err := newCertReloader(*localCert, *localKey)
 		if err != nil {
-			return nil, fmt.Errorf("unable to load certificates: %w", err)
+			return nil, err
+		}
+
+		pool, err := api.LoadCertPool(*caCert)
+		if err != nil {
+			return nil, err
 		}
 
 		return []grpc.ServerOption{
 			grpc.Creds(
 				credentials.NewTLS(
 					&tls.Config{
-						ClientAuth:   tls.RequireAndVerifyClientCert,
-						Certificates: certs,
-						ClientCAs:    pool,
-						MinVersion:   tls.VersionTLS13,
+						ClientAuth:     tls.RequireAndVerifyClientCert,
+						GetCertificate: certs.certificate,
+						ClientCAs:      pool,
+						MinVersion:     tls.VersionTLS13,
 					},
 				),
 			),
@@ -191,14 +197,14 @@ func (s *GrpcServer) serverOptions() ([]grpc.ServerOption, error) {
 		return nil, errors.New("both api-oidc-issuer and api-oidc-audience must be set to use OIDC")
 	}
 
-	cert, err := tls.LoadX509KeyPair(*localCert, *localKey)
+	certs, err := newCertReloader(*localCert, *localKey)
 	if err != nil {
-		return nil, fmt.Errorf("unable to load certificate: %w", err)
+		return nil, err
 	}
 
 	tlsConfig := &tls.Config{
-		Certificates: []tls.Certificate{cert},
-		MinVersion:   tls.VersionTLS13,
+		GetCertificate: certs.certificate,
+		MinVersion:     tls.VersionTLS13,
 	}
 
 	if _, err := os.Stat(*caCert); err == nil {
@@ -218,6 +224,62 @@ func (s *GrpcServer) serverOptions() ([]grpc.ServerOption, error) {
 
 	auth := &apiAuthenticator{tokens: tokens}
 	return auth.serverOptions(tlsConfig), nil
+}
+
+// certReloader serves the API's certificate, loading it again when the certificate or key file changes, so a renewed
+// certificate is picked up without a restart.
+type certReloader struct {
+	certPath string
+	keyPath  string
+
+	mu      sync.Mutex
+	cert    *tls.Certificate
+	certMod time.Time
+	keyMod  time.Time
+}
+
+func newCertReloader(certPath, keyPath string) (*certReloader, error) {
+	r := &certReloader{certPath: certPath, keyPath: keyPath}
+	if err := r.reload(); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func (r *certReloader) certificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if err := r.reload(); err != nil {
+		slog.Warn("Unable to reload API certificate, still using the previous one", "error", err)
+	}
+	return r.cert, nil
+}
+
+// reload loads the certificate if either file has changed since it was last loaded. A failed load isn't retried until
+// a file changes again.
+func (r *certReloader) reload() error {
+	certInfo, err := os.Stat(r.certPath)
+	if err != nil {
+		return fmt.Errorf("unable to read certificate: %w", err)
+	}
+	keyInfo, err := os.Stat(r.keyPath)
+	if err != nil {
+		return fmt.Errorf("unable to read key: %w", err)
+	}
+
+	if r.cert != nil && certInfo.ModTime().Equal(r.certMod) && keyInfo.ModTime().Equal(r.keyMod) {
+		return nil
+	}
+	r.certMod = certInfo.ModTime()
+	r.keyMod = keyInfo.ModTime()
+
+	cert, err := tls.LoadX509KeyPair(r.certPath, r.keyPath)
+	if err != nil {
+		return fmt.Errorf("unable to load certificate: %w", err)
+	}
+	r.cert = &cert
+	return nil
 }
 
 func (s *GrpcServer) convertCheck(check *ScheduledCheck) *api.Check {

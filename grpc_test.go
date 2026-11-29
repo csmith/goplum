@@ -2,7 +2,17 @@ package goplum
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
+	"math/big"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -165,4 +175,68 @@ func TestGrpcServer_ResultsSurvivesClientDisconnectWhileChecksRun(t *testing.T) 
 	time.Sleep(50 * time.Millisecond)
 	close(stop)
 	wg.Wait()
+}
+
+func TestCertReloader_PicksUpRenewedCertificate(t *testing.T) {
+	dir := t.TempDir()
+	certPath := filepath.Join(dir, "goplum.crt")
+	keyPath := filepath.Join(dir, "goplum.key")
+	modTime := time.Now()
+
+	renew := func(serial int64) {
+		writeTestCertificate(t, certPath, keyPath, serial)
+		modTime = modTime.Add(time.Minute)
+		require.NoError(t, os.Chtimes(certPath, modTime, modTime))
+		require.NoError(t, os.Chtimes(keyPath, modTime, modTime))
+	}
+	serial := func(r *certReloader) int64 {
+		cert, err := r.certificate(&tls.ClientHelloInfo{})
+		require.NoError(t, err)
+		return cert.Leaf.SerialNumber.Int64()
+	}
+
+	renew(1)
+	r, err := newCertReloader(certPath, keyPath)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), serial(r))
+
+	renew(2)
+	assert.Equal(t, int64(2), serial(r))
+
+	require.NoError(t, os.WriteFile(certPath, []byte("not a certificate"), 0o600))
+	modTime = modTime.Add(time.Minute)
+	require.NoError(t, os.Chtimes(certPath, modTime, modTime))
+	assert.Equal(t, int64(2), serial(r), "a broken renewal should keep the previous certificate")
+
+	renew(3)
+	assert.Equal(t, int64(3), serial(r))
+}
+
+func TestNewCertReloader_ErrorsWithoutCertificate(t *testing.T) {
+	dir := t.TempDir()
+	_, err := newCertReloader(filepath.Join(dir, "goplum.crt"), filepath.Join(dir, "goplum.key"))
+	assert.Error(t, err)
+}
+
+func writeTestCertificate(t *testing.T, certPath, keyPath string, serial int64) {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(serial),
+		Subject:      pkix.Name{CommonName: "localhost"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	require.NoError(t, err)
+
+	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
+	require.NoError(
+		t,
+		os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600),
+	)
 }

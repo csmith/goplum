@@ -4,6 +4,7 @@
 
 - Add optional OIDC access token authentication for the API, with the
   `--api-oidc-issuer` and `--api-oidc-audience` flags
+- The API now picks up a renewed server certificate without a restart
 - Add a `--validate` flag to check the config file and exit
 - Add `at_least` and `at_most` thresholds to `prometheus.query` checks
 - Fix `msteams.message` alerts not sending to current Teams webhooks, and

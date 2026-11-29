@@ -110,7 +110,8 @@ fail with the `UNAVAILABLE` status instead, and may be retried.
 
 The API still uses TLS, but only GoPlum's own certificate and key are needed.
 Clients don't present certificates, so the server certificate can come from a
-public CA such as Let's Encrypt.
+public CA such as Let's Encrypt. GoPlum loads the certificate and key again
+when either file changes, so renewals don't need a restart.
 
 If the CA certificate also exists, GoPlum accepts both: a client may present a
 certificate signed by the CA *or* send a valid token. The warning above about
