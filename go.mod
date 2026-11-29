@@ -3,7 +3,7 @@ module chameth.com/goplum
 go 1.27.4
 
 require (
-	chameth.com/x v0.0.4
+	chameth.com/x v0.0.5
 	dario.cat/mergo v1.0.2
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/csmith/envflag/v2 v2.0.0
