@@ -146,8 +146,11 @@ type OAuth2Config struct {
 }
 
 func (o OAuth2Config) configured() bool {
-	return len(o.ClientID) > 0 || len(o.ClientSecret) > 0 || len(o.TokenURL) > 0 ||
-		len(o.Scopes) > 0 || len(o.Params) > 0
+	return len(o.ClientID) > 0 ||
+		len(o.ClientSecret) > 0 ||
+		len(o.TokenURL) > 0 ||
+		len(o.Scopes) > 0 ||
+		len(o.Params) > 0
 }
 
 func (o OAuth2Config) build() (*clientcredentials.Config, error) {
@@ -223,7 +226,9 @@ func (q QueryCheck) Execute(ctx context.Context) goplum.Result {
 		return goplum.FailingResult("Invalid url")
 	}
 
-	form := url.Values{"query": []string{q.Query}}
+	form := url.Values{
+		"query": []string{q.Query},
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return goplum.FailingResult("Error building request: %v", internal.WithoutURL(err))
@@ -317,7 +322,9 @@ func parseResults(resultType string, raw json.RawMessage) ([]sample, error) {
 		if err := json.Unmarshal(raw, &value); err != nil {
 			return nil, fmt.Errorf("error decoding scalar result: %v", err)
 		}
-		raws = []rawSample{{Value: value}}
+		raws = []rawSample{
+			{Value: value},
+		}
 	default:
 		return nil, fmt.Errorf("unsupported result type: %s", resultType)
 	}

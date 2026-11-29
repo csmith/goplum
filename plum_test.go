@@ -225,16 +225,24 @@ func (r *recordingAlert) Send(details goplum.AlertDetails) error {
 
 func TestRaiseAlerts_RedactsSecretsFromCheckConfig(t *testing.T) {
 	tests := map[string]goplum.Check{
-		"http.get": http.GetCheck{BaseCheck: http.BaseCheck{
-			Url:  "https://user:secret-value@example.com/",
-			Auth: http.Credentials{Username: "user", Password: "secret-value"},
-		}},
-		"http.healthcheck": http.HealthCheck{BaseCheck: http.BaseCheck{
-			Url:  "https://user:secret-value@example.com/",
-			Auth: http.Credentials{Username: "user", Password: "secret-value"},
-		}},
-		"snmp.string": snmp.StringCheck{BaseCheck: snmp.BaseCheck{Agent: "192.0.2.1", Community: "secret-value"}},
-		"snmp.int":    snmp.IntCheck{BaseCheck: snmp.BaseCheck{Agent: "192.0.2.1", Community: "secret-value"}},
+		"http.get": http.GetCheck{
+			BaseCheck: http.BaseCheck{
+				Url:  "https://user:secret-value@example.com/",
+				Auth: http.Credentials{Username: "user", Password: "secret-value"},
+			},
+		},
+		"http.healthcheck": http.HealthCheck{
+			BaseCheck: http.BaseCheck{
+				Url:  "https://user:secret-value@example.com/",
+				Auth: http.Credentials{Username: "user", Password: "secret-value"},
+			},
+		},
+		"snmp.string": snmp.StringCheck{
+			BaseCheck: snmp.BaseCheck{Agent: "192.0.2.1", Community: "secret-value"},
+		},
+		"snmp.int": snmp.IntCheck{
+			BaseCheck: snmp.BaseCheck{Agent: "192.0.2.1", Community: "secret-value"},
+		},
 		"exec.command": exec.CommandCheck{
 			Name:      "/usr/bin/check",
 			Arguments: []string{"--token", "secret-value"},
@@ -251,11 +259,13 @@ func TestRaiseAlerts_RedactsSecretsFromCheckConfig(t *testing.T) {
 				plum.Alerts["test"] = alert
 
 				scheduled := &goplum.ScheduledCheck{
-					Name:   "test",
-					Type:   name,
-					Config: &goplum.CheckSettings{Alerts: []string{"*"}},
-					Check:  check,
-					State:  goplum.StateFailing,
+					Name: "test",
+					Type: name,
+					Config: &goplum.CheckSettings{
+						Alerts: []string{"*"},
+					},
+					Check: check,
+					State: goplum.StateFailing,
 				}
 				scheduled.AddResult(&goplum.Result{State: goplum.StateFailing})
 				plum.RaiseAlerts(scheduled, goplum.StateGood)
@@ -287,11 +297,13 @@ func TestRaiseAlerts_OmitsPluginSettings(t *testing.T) {
 	plum.Alerts["test"] = alert
 
 	scheduled := &goplum.ScheduledCheck{
-		Name:   "test",
-		Type:   "prometheus.query",
-		Config: &goplum.CheckSettings{Alerts: []string{"*"}},
-		Check:  check,
-		State:  goplum.StateFailing,
+		Name: "test",
+		Type: "prometheus.query",
+		Config: &goplum.CheckSettings{
+			Alerts: []string{"*"},
+		},
+		Check: check,
+		State: goplum.StateFailing,
 	}
 	scheduled.AddResult(&goplum.Result{State: goplum.StateFailing})
 	plum.RaiseAlerts(scheduled, goplum.StateGood)

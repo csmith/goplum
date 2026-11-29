@@ -95,10 +95,7 @@ func TestSend_SendsLinkInItsOwnFields(t *testing.T) {
 	received := startServer(t, http.StatusOK)
 	link := "https://wiki.example.com/runbook"
 
-	require.NoError(
-		t,
-		MessageAlert{Token: "token", Key: "key"}.Send(goplum.AlertDetails{Text: "alert", Link: link}),
-	)
+	require.NoError(t, MessageAlert{Token: "token", Key: "key"}.Send(goplum.AlertDetails{Text: "alert", Link: link}))
 
 	require.Len(t, *received, 1)
 	assert.Equal(t, "alert", (*received)[0].Message)
@@ -122,9 +119,7 @@ func TestSend_LinkInOwnFieldLeavesWholeMessageLimitForText(t *testing.T) {
 
 	require.NoError(
 		t,
-		MessageAlert{Token: "token", Key: "key"}.Send(
-			goplum.AlertDetails{Text: strings.Repeat("a", 2000), Link: link},
-		),
+		MessageAlert{Token: "token", Key: "key"}.Send(goplum.AlertDetails{Text: strings.Repeat("a", 2000), Link: link}),
 	)
 
 	require.Len(t, *received, 1)
@@ -139,9 +134,7 @@ func TestSend_MovesLinkTooLongForUrlFieldIntoMessage(t *testing.T) {
 
 	require.NoError(
 		t,
-		MessageAlert{Token: "token", Key: "key"}.Send(
-			goplum.AlertDetails{Text: strings.Repeat("b", 2000), Link: link},
-		),
+		MessageAlert{Token: "token", Key: "key"}.Send(goplum.AlertDetails{Text: strings.Repeat("b", 2000), Link: link}),
 	)
 
 	require.Len(t, *received, 1)

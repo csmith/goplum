@@ -423,7 +423,12 @@ func (p *Plum) addAlerts(alerts []*config.Block) error {
 	seen := make(map[string]config.Position)
 	for i := range alerts {
 		if first, ok := seen[alerts[i].Name]; ok {
-			return fmt.Errorf("alert defined multiple times: %s (at %s and %s)", alerts[i].Name, first, alerts[i].Position)
+			return fmt.Errorf(
+				"alert defined multiple times: %s (at %s and %s)",
+				alerts[i].Name,
+				first,
+				alerts[i].Position,
+			)
 		}
 		seen[alerts[i].Name] = alerts[i].Position
 
@@ -469,7 +474,12 @@ func (p *Plum) addGroups(groups []*config.Block) error {
 	seen := make(map[string]config.Position)
 	for i := range groups {
 		if first, ok := seen[groups[i].Name]; ok {
-			return fmt.Errorf("group defined multiple times: %s (at %s and %s)", groups[i].Name, first, groups[i].Position)
+			return fmt.Errorf(
+				"group defined multiple times: %s (at %s and %s)",
+				groups[i].Name,
+				first,
+				groups[i].Position,
+			)
 		}
 		seen[groups[i].Name] = groups[i].Position
 
@@ -552,7 +562,12 @@ func (p *Plum) addChecks(checks []*config.Block) error {
 	seen := make(map[string]config.Position)
 	for i := range checks {
 		if first, ok := seen[checks[i].Name]; ok {
-			return fmt.Errorf("check defined multiple times: %s (at %s and %s)", checks[i].Name, first, checks[i].Position)
+			return fmt.Errorf(
+				"check defined multiple times: %s (at %s and %s)",
+				checks[i].Name,
+				first,
+				checks[i].Position,
+			)
 		}
 		seen[checks[i].Name] = checks[i].Position
 
@@ -774,7 +789,12 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 	hasDetail := len(details.LastResult.Detail) > 0
 	switch {
 	case isReminder && hasDetail:
-		details.Text = fmt.Sprintf("Check '%s' is still %s (%s).", details.Name, details.NewState, details.LastResult.Detail)
+		details.Text = fmt.Sprintf(
+			"Check '%s' is still %s (%s).",
+			details.Name,
+			details.NewState,
+			details.LastResult.Detail,
+		)
 	case isReminder:
 		details.Text = fmt.Sprintf("Check '%s' is still %s.", details.Name, details.NewState)
 	case hasDetail:
@@ -786,7 +806,12 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 			details.PreviousState,
 		)
 	default:
-		details.Text = fmt.Sprintf("Check '%s' is now %s, was %s.", details.Name, details.NewState, details.PreviousState)
+		details.Text = fmt.Sprintf(
+			"Check '%s' is now %s, was %s.",
+			details.Name,
+			details.NewState,
+			details.PreviousState,
+		)
 	}
 
 	alerts := p.AlertsMatching(c.Config.Alerts)

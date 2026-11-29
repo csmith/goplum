@@ -118,8 +118,15 @@ func TestAlertDetails_TextWithLink(t *testing.T) {
 		limit    int
 		expected string
 	}{
-		"no link":   {text: "alert", expected: "alert"},
-		"with link": {text: "alert", link: link, expected: "alert\n" + link},
+		"no link": {
+			text:     "alert",
+			expected: "alert",
+		},
+		"with link": {
+			text:     "alert",
+			link:     link,
+			expected: "alert\n" + link,
+		},
 		"limit not reached": {
 			text:     "alert",
 			link:     link,

@@ -101,12 +101,7 @@ func (m MessageAlert) Send(details goplum.AlertDetails) error {
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(
-		context.Background(),
-		http.MethodPost,
-		apiURL,
-		bytes.NewReader(payload),
-	)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, apiURL, bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}

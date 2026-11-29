@@ -33,10 +33,12 @@ func serve(t *testing.T, lister checkLister, path string) *httptest.ResponseReco
 func TestDashboard_ShowsChecksSortedByName(t *testing.T) {
 	rec := serve(
 		t,
-		&fakeLister{checks: []*api.Check{
-			{Name: "zebra", Type: "http.get", State: api.Status_FAILING},
-			{Name: "aardvark", Type: "network.connect", State: api.Status_GOOD, Suspended: true},
-		}},
+		&fakeLister{
+			checks: []*api.Check{
+				{Name: "zebra", Type: "http.get", State: api.Status_FAILING},
+				{Name: "aardvark", Type: "network.connect", State: api.Status_GOOD, Suspended: true},
+			},
+		},
 		"/",
 	)
 
@@ -48,14 +50,16 @@ func TestDashboard_ShowsChecksSortedByName(t *testing.T) {
 func TestDashboard_ShowsHistoryOldestFirst(t *testing.T) {
 	rec := serve(
 		t,
-		&fakeLister{checks: []*api.Check{{
-			Name: "web",
-			History: []*api.Result{
-				{Time: 300, Result: api.Status_FAILING, Detail: "timed out"},
-				{Time: 200, Result: api.Status_GOOD},
-				{Time: 100, Result: api.Status_INDETERMINATE},
-			},
-		}}},
+		&fakeLister{
+			checks: []*api.Check{{
+				Name: "web",
+				History: []*api.Result{
+					{Time: 300, Result: api.Status_FAILING, Detail: "timed out"},
+					{Time: 200, Result: api.Status_GOOD},
+					{Time: 100, Result: api.Status_INDETERMINATE},
+				},
+			}},
+		},
 		"/",
 	)
 
@@ -69,10 +73,14 @@ func TestDashboard_ShowsHistoryOldestFirst(t *testing.T) {
 func TestDashboard_EscapesCheckDetails(t *testing.T) {
 	rec := serve(
 		t,
-		&fakeLister{checks: []*api.Check{{
-			Name:    "<b>web</b>",
-			History: []*api.Result{{Time: 100, Detail: `"><script>`}},
-		}}},
+		&fakeLister{
+			checks: []*api.Check{{
+				Name: "<b>web</b>",
+				History: []*api.Result{
+					{Time: 100, Detail: `"><script>`},
+				},
+			}},
+		},
 		"/",
 	)
 

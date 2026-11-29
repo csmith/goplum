@@ -134,7 +134,16 @@ func (p *Parser) Parse() error {
 	go p.lexer.Lex()
 
 	for {
-		t, err := p.take(tokenEOF, tokenError, tokenDefaults, tokenInclude, tokenAlert, tokenCheck, tokenPlugin, tokenGroup)
+		t, err := p.take(
+			tokenEOF,
+			tokenError,
+			tokenDefaults,
+			tokenInclude,
+			tokenAlert,
+			tokenCheck,
+			tokenPlugin,
+			tokenGroup,
+		)
 		if err != nil {
 			return err
 		}

@@ -29,7 +29,10 @@ func (f *fakeResultStream) Recv() (*api.Result, error) {
 
 func TestPrintResults_endOfStreamIsNotAnError(t *testing.T) {
 	result := &api.Result{Check: "web"}
-	stream := &fakeResultStream{results: []*api.Result{result}, err: io.EOF}
+	stream := &fakeResultStream{
+		results: []*api.Result{result},
+		err:     io.EOF,
+	}
 
 	out := &bytes.Buffer{}
 	require.NoError(t, printResults(stream, out))

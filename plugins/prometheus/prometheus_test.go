@@ -90,20 +90,56 @@ func TestQueryCheck_Failing(t *testing.T) {
 		status  int
 		detail  string
 	}{
-		{"empty.json", http.StatusOK, "Query returned no results"},
-		{"zero.json", http.StatusOK, `1 of 2 series failed: up{instance="b", job="node"} = 0`},
-		{"zero-scalar.json", http.StatusOK, "1 of 1 series failed: {} = 0"},
-		{"nan.json", http.StatusOK, "1 of 1 series failed: {} = NaN"},
+		{
+			"empty.json",
+			http.StatusOK,
+			"Query returned no results",
+		},
+		{
+			"zero.json",
+			http.StatusOK,
+			`1 of 2 series failed: up{instance="b", job="node"} = 0`,
+		},
+		{
+			"zero-scalar.json",
+			http.StatusOK,
+			"1 of 1 series failed: {} = 0",
+		},
+		{
+			"nan.json",
+			http.StatusOK,
+			"1 of 1 series failed: {} = NaN",
+		},
 		{
 			"many-zero.json",
 			http.StatusOK,
 			`7 of 7 series failed: {i="1"} = 0, {i="2"} = 0, {i="3"} = 0, {i="4"} = 0, {i="5"} = 0 and 2 more`,
 		},
-		{"query-error.json", http.StatusUnprocessableEntity, "Query failed: bad_data: parse error"},
-		{"bad-gateway.html", http.StatusBadGateway, "Bad status code: 502"},
-		{"matrix.json", http.StatusOK, "unsupported result type: matrix"},
-		{"non-prometheus-error.json", http.StatusUnauthorized, "Bad status code: 401"},
-		{"non-prometheus-error.json", http.StatusOK, `Unexpected response status: ""`},
+		{
+			"query-error.json",
+			http.StatusUnprocessableEntity,
+			"Query failed: bad_data: parse error",
+		},
+		{
+			"bad-gateway.html",
+			http.StatusBadGateway,
+			"Bad status code: 502",
+		},
+		{
+			"matrix.json",
+			http.StatusOK,
+			"unsupported result type: matrix",
+		},
+		{
+			"non-prometheus-error.json",
+			http.StatusUnauthorized,
+			"Bad status code: 401",
+		},
+		{
+			"non-prometheus-error.json",
+			http.StatusOK,
+			`Unexpected response status: ""`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -126,8 +162,20 @@ func TestQueryCheck_Thresholds(t *testing.T) {
 		state   goplum.CheckState
 		detail  string
 	}{
-		"within both":  {"healthy.json", new(-3.0), new(1.0), goplum.StateGood, ""},
-		"zero allowed": {"zero.json", new(0.0), nil, goplum.StateGood, ""},
+		"within both": {
+			"healthy.json",
+			new(-3.0),
+			new(1.0),
+			goplum.StateGood,
+			"",
+		},
+		"zero allowed": {
+			"zero.json",
+			new(0.0),
+			nil,
+			goplum.StateGood,
+			"",
+		},
 		"zero below bound": {
 			"zero.json", new(0.5), nil, goplum.StateFailing,
 			`1 of 2 series failed: up{instance="b", job="node"} = 0 (must be at least 0.5)`,
@@ -140,8 +188,20 @@ func TestQueryCheck_Thresholds(t *testing.T) {
 			"healthy.json", new(0.0), new(0.5), goplum.StateFailing,
 			`2 of 2 series failed: up{instance="a"} = 1 (must be at most 0.5), up{instance="b"} = -2.5 (must be at least 0)`,
 		},
-		"nan":        {"nan.json", nil, new(10.0), goplum.StateFailing, "1 of 1 series failed: {} = NaN"},
-		"no results": {"empty.json", new(0.0), nil, goplum.StateFailing, "Query returned no results"},
+		"nan": {
+			"nan.json",
+			nil,
+			new(10.0),
+			goplum.StateFailing,
+			"1 of 1 series failed: {} = NaN",
+		},
+		"no results": {
+			"empty.json",
+			new(0.0),
+			nil,
+			goplum.StateFailing,
+			"Query returned no results",
+		},
 		"many": {
 			"many-zero.json", new(1.0), nil, goplum.StateFailing,
 			`7 of 7 series failed: {i="1"} = 0 (must be at least 1), {i="2"} = 0 (must be at least 1), ` +
@@ -177,10 +237,22 @@ func TestQueryCheck_Validate(t *testing.T) {
 		check QueryCheck
 		valid bool
 	}{
-		"query only":             {QueryCheck{Query: "up"}, true},
-		"missing query":          {QueryCheck{AtLeast: new(1.0)}, false},
-		"equal bounds":           {QueryCheck{Query: "up", AtLeast: new(1.0), AtMost: new(1.0)}, true},
-		"at_least above at_most": {QueryCheck{Query: "up", AtLeast: new(2.0), AtMost: new(1.0)}, false},
+		"query only": {
+			QueryCheck{Query: "up"},
+			true,
+		},
+		"missing query": {
+			QueryCheck{AtLeast: new(1.0)},
+			false,
+		},
+		"equal bounds": {
+			QueryCheck{Query: "up", AtLeast: new(1.0), AtMost: new(1.0)},
+			true,
+		},
+		"at_least above at_most": {
+			QueryCheck{Query: "up", AtLeast: new(2.0), AtMost: new(1.0)},
+			false,
+		},
 	}
 
 	for name, tt := range tests {
@@ -227,7 +299,10 @@ func TestQueryCheck_SendsBasicAuth(t *testing.T) {
 	server, received := fixtureServer(t, http.StatusOK, "healthy.json")
 	server.Start()
 
-	execute(t, &Plugin{Url: server.URL, Auth: Credentials{Username: "user", Password: "pass"}})
+	execute(t, &Plugin{
+		Url:  server.URL,
+		Auth: Credentials{Username: "user", Password: "pass"},
+	})
 	assert.Equal(t, "Basic dXNlcjpwYXNz", received.headers.Get("Authorization"))
 }
 
@@ -257,7 +332,11 @@ func tokenServer(t *testing.T, status int) (*httptest.Server, *[]tokenRequest) {
 
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(status)
-				_, _ = fmt.Fprintf(w, `{"access_token":"token-%d","token_type":"Bearer","expires_in":3600}`, len(requests))
+				_, _ = fmt.Fprintf(
+					w,
+					`{"access_token":"token-%d","token_type":"Bearer","expires_in":3600}`,
+					len(requests),
+				)
 			},
 		),
 	)
@@ -328,9 +407,19 @@ func TestQueryCheck_TLS(t *testing.T) {
 		sendClientCert    bool
 		expected          goplum.CheckState
 	}{
-		"untrusted server":           {trustServer: false, expected: goplum.StateFailing},
-		"trusted server":             {trustServer: true, expected: goplum.StateGood},
-		"missing client certificate": {requireClientCert: true, trustServer: true, expected: goplum.StateFailing},
+		"untrusted server": {
+			trustServer: false,
+			expected:    goplum.StateFailing,
+		},
+		"trusted server": {
+			trustServer: true,
+			expected:    goplum.StateGood,
+		},
+		"missing client certificate": {
+			requireClientCert: true,
+			trustServer:       true,
+			expected:          goplum.StateFailing,
+		},
 		"client certificate": {
 			requireClientCert: true,
 			trustServer:       true,
@@ -407,14 +496,30 @@ func TestPlugin_Validate(t *testing.T) {
 		plugin Plugin
 		valid  bool
 	}{
-		"url only":           {Plugin{Url: "https://example.com/"}, true},
-		"missing url":        {Plugin{}, false},
-		"url without scheme": {Plugin{Url: "prometheus.example.com"}, false},
-		"auth and bearer token": {
-			Plugin{Url: "https://example.com/", Auth: Credentials{Username: "user"}, BearerToken: "token"},
+		"url only": {
+			Plugin{Url: "https://example.com/"},
+			true,
+		},
+		"missing url": {
+			Plugin{},
 			false,
 		},
-		"oauth2": {*oauth2Plugin("https://example.com/", "https://id.example.com/token"), true},
+		"url without scheme": {
+			Plugin{Url: "prometheus.example.com"},
+			false,
+		},
+		"auth and bearer token": {
+			Plugin{
+				Url:         "https://example.com/",
+				Auth:        Credentials{Username: "user"},
+				BearerToken: "token",
+			},
+			false,
+		},
+		"oauth2": {
+			*oauth2Plugin("https://example.com/", "https://id.example.com/token"),
+			true,
+		},
 		"oauth2 and bearer token": {
 			func() Plugin {
 				p := oauth2Plugin("https://example.com/", "https://id.example.com/token")
@@ -432,15 +537,24 @@ func TestPlugin_Validate(t *testing.T) {
 			false,
 		},
 		"oauth2 without client_id": {
-			Plugin{Url: "https://example.com/", OAuth2: OAuth2Config{ClientSecret: "s", TokenURL: "https://id.example.com/"}},
+			Plugin{
+				Url:    "https://example.com/",
+				OAuth2: OAuth2Config{ClientSecret: "s", TokenURL: "https://id.example.com/"},
+			},
 			false,
 		},
 		"oauth2 without client_secret": {
-			Plugin{Url: "https://example.com/", OAuth2: OAuth2Config{ClientID: "c", TokenURL: "https://id.example.com/"}},
+			Plugin{
+				Url:    "https://example.com/",
+				OAuth2: OAuth2Config{ClientID: "c", TokenURL: "https://id.example.com/"},
+			},
 			false,
 		},
 		"oauth2 without token_url": {
-			Plugin{Url: "https://example.com/", OAuth2: OAuth2Config{ClientID: "c", ClientSecret: "s"}},
+			Plugin{
+				Url:    "https://example.com/",
+				OAuth2: OAuth2Config{ClientID: "c", ClientSecret: "s"},
+			},
 			false,
 		},
 		"oauth2 malformed param": {
@@ -451,17 +565,62 @@ func TestPlugin_Validate(t *testing.T) {
 			}(),
 			false,
 		},
-		"empty header name":    {Plugin{Url: "https://example.com/", Headers: []string{": value"}}, false},
-		"malformed header":     {Plugin{Url: "https://example.com/", Headers: []string{"X-Scope-OrgID"}}, false},
-		"space in header name": {Plugin{Url: "https://example.com/", Headers: []string{"Bad Name: value"}}, false},
-		"control character in header value": {
-			Plugin{Url: "https://example.com/", Headers: []string{"X-Name: a\nb"}},
+		"empty header name": {
+			Plugin{
+				Url:     "https://example.com/",
+				Headers: []string{": value"},
+			},
 			false,
 		},
-		"tab in header value": {Plugin{Url: "https://example.com/", Headers: []string{"X-Name: a\tb"}}, true},
-		"cert without key":    {Plugin{Url: "https://example.com/", TLS: TLSConfig{CertFile: "cert.pem"}}, false},
-		"missing ca file":     {Plugin{Url: "https://example.com/", TLS: TLSConfig{CAFile: "missing.pem"}}, false},
-		"ca file without pem": {Plugin{Url: "https://example.com/", TLS: TLSConfig{CAFile: "testdata/empty.json"}}, false},
+		"malformed header": {
+			Plugin{
+				Url:     "https://example.com/",
+				Headers: []string{"X-Scope-OrgID"},
+			},
+			false,
+		},
+		"space in header name": {
+			Plugin{
+				Url:     "https://example.com/",
+				Headers: []string{"Bad Name: value"},
+			},
+			false,
+		},
+		"control character in header value": {
+			Plugin{
+				Url:     "https://example.com/",
+				Headers: []string{"X-Name: a\nb"},
+			},
+			false,
+		},
+		"tab in header value": {
+			Plugin{
+				Url:     "https://example.com/",
+				Headers: []string{"X-Name: a\tb"},
+			},
+			true,
+		},
+		"cert without key": {
+			Plugin{
+				Url: "https://example.com/",
+				TLS: TLSConfig{CertFile: "cert.pem"},
+			},
+			false,
+		},
+		"missing ca file": {
+			Plugin{
+				Url: "https://example.com/",
+				TLS: TLSConfig{CAFile: "missing.pem"},
+			},
+			false,
+		},
+		"ca file without pem": {
+			Plugin{
+				Url: "https://example.com/",
+				TLS: TLSConfig{CAFile: "testdata/empty.json"},
+			},
+			false,
+		},
 	}
 
 	for name, tt := range tests {

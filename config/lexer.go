@@ -304,7 +304,11 @@ func lexNumber(lexer *Lexer) stateFunc {
 			width++
 
 			if hasPeriod {
-				lexer.emit(tokenError, width, fmt.Sprintf("invalid numeric literal %s: multiple periods", builder.String()))
+				lexer.emit(
+					tokenError,
+					width,
+					fmt.Sprintf("invalid numeric literal %s: multiple periods", builder.String()),
+				)
 				return nil
 			}
 
@@ -334,7 +338,11 @@ func lexNumber(lexer *Lexer) stateFunc {
 		case isDuration:
 			lexer.backup()
 			if builder.Len() > 0 {
-				lexer.emit(tokenError, width, fmt.Sprintf("invalid duration quantity '%s': missing unit", builder.String()))
+				lexer.emit(
+					tokenError,
+					width,
+					fmt.Sprintf("invalid duration quantity '%s': missing unit", builder.String()),
+				)
 				return nil
 			}
 			lexer.emit(tokenDuration, width, duration)

@@ -41,7 +41,9 @@ func TestSendAlert_TimesOutIfServerNeverResponds(t *testing.T) {
 		Server: listener.Addr().String(),
 		From:   "a@example.com",
 		To:     "b@example.com",
-	}.Send(goplum.AlertDetails{LastResult: &goplum.Result{}})
+	}.Send(goplum.AlertDetails{
+		LastResult: &goplum.Result{},
+	})
 	var netErr net.Error
 	require.ErrorAs(t, err, &netErr)
 	assert.True(t, netErr.Timeout())
@@ -119,7 +121,9 @@ func TestSendAlert_DeliversMessage(t *testing.T) {
 		Password: "pass",
 		From:     "a@example.com",
 		To:       "b@example.com",
-	}.Send(goplum.AlertDetails{LastResult: &goplum.Result{}})
+	}.Send(goplum.AlertDetails{
+		LastResult: &goplum.Result{},
+	})
 	require.NoError(t, err)
 	assert.Equal(
 		t,
@@ -228,7 +232,10 @@ func TestSendAlert_IncludesLinkInBodyNotSubject(t *testing.T) {
 
 func TestSendAlert_OmitsLinkLineWithoutLink(t *testing.T) {
 	body, err := io.ReadAll(
-		sendAndParse(t, goplum.AlertDetails{Text: "alert text", LastResult: &goplum.Result{}}).Body,
+		sendAndParse(t, goplum.AlertDetails{
+			Text:       "alert text",
+			LastResult: &goplum.Result{},
+		}).Body,
 	)
 	require.NoError(t, err)
 	assert.NotContains(t, string(body), "Link:")

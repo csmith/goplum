@@ -199,7 +199,10 @@ func TestWebHookAlert_ReturnsErrorOnBadStatus(t *testing.T) {
 }
 
 func TestWebHookAlert_ReturnsErrorOnInvalidHeader(t *testing.T) {
-	alert := WebHookAlert{Url: "http://localhost", Headers: []string{"NoColon"}}
+	alert := WebHookAlert{
+		Url:     "http://localhost",
+		Headers: []string{"NoColon"},
+	}
 	err := alert.Send(goplum.AlertDetails{Text: "test"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid header")
@@ -229,7 +232,10 @@ func TestWebHookAlert_ValidateAndSendRejectMalformedHeaders(t *testing.T) {
 		t.Run(
 			name,
 			func(t *testing.T) {
-				alert := WebHookAlert{Url: server.URL, Headers: []string{"X-Good: value", header}}
+				alert := WebHookAlert{
+					Url:     server.URL,
+					Headers: []string{"X-Good: value", header},
+				}
 
 				err := alert.Validate()
 				require.Error(t, err)
@@ -374,7 +380,12 @@ func TestHealthCheck_FailsOnBadResponses(t *testing.T) {
 			"html error page", http.StatusBadGateway, "<html>Bad Gateway</html>",
 			"Error decoding response (HTTP 502 Bad Gateway): ",
 		},
-		{"empty body", http.StatusServiceUnavailable, "", "Error decoding response (HTTP 503 Service Unavailable): "},
+		{
+			"empty body",
+			http.StatusServiceUnavailable,
+			"",
+			"Error decoding response (HTTP 503 Service Unavailable): ",
+		},
 		{
 			"passing body with error status", http.StatusServiceUnavailable, `{"status": "pass", "output": "draining"}`,
 			"Bad response (HTTP 503 Service Unavailable): draining",
@@ -383,8 +394,18 @@ func TestHealthCheck_FailsOnBadResponses(t *testing.T) {
 			"passing body without output", http.StatusNotFound, `{"status": "pass"}`,
 			"Bad response (HTTP 404 Not Found)",
 		},
-		{"missing status", http.StatusOK, `{"output": "hello"}`, `Unrecognised status "" (HTTP 200 OK)`},
-		{"unknown status", http.StatusOK, `{"status": "maybe"}`, `Unrecognised status "maybe" (HTTP 200 OK)`},
+		{
+			"missing status",
+			http.StatusOK,
+			`{"output": "hello"}`,
+			`Unrecognised status "" (HTTP 200 OK)`,
+		},
+		{
+			"unknown status",
+			http.StatusOK,
+			`{"status": "maybe"}`,
+			`Unrecognised status "maybe" (HTTP 200 OK)`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -462,8 +483,10 @@ func TestValidate_AcceptsValidUrl(t *testing.T) {
 			MinStatusCode: 100,
 			MaxStatusCode: 399,
 		},
-		"healthcheck": HealthCheck{BaseCheck: BaseCheck{Url: "https://example.com/", Network: "tcp"}},
-		"webhook":     WebHookAlert{Url: "https://example.com/"},
+		"healthcheck": HealthCheck{
+			BaseCheck: BaseCheck{Url: "https://example.com/", Network: "tcp"},
+		},
+		"webhook": WebHookAlert{Url: "https://example.com/"},
 	}
 
 	for name, v := range validators {
