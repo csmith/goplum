@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"chameth.com/goplum/internal/oidctest"
+	xoidc "chameth.com/x/oidc"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -62,6 +63,11 @@ func TestApiAuthenticator(t *testing.T) {
 		{
 			"garbage",
 			withAuthorization("Bearer not-a-token"),
+			false,
+		},
+		{
+			"ID token",
+			withAuthorization("Bearer " + issuer.IDToken(t, testAudience)),
 			false,
 		},
 		{
@@ -129,7 +135,7 @@ func TestApiAuthenticator(t *testing.T) {
 		},
 	}
 
-	a := &apiAuthenticator{tokens: newTokenVerifier(issuer.URL, testAudience)}
+	a := newTestAuthenticator(t, issuer.URL)
 	for _, tt := range tests {
 		t.Run(
 			tt.name,
@@ -145,14 +151,22 @@ func TestApiAuthenticator(t *testing.T) {
 	}
 }
 
-func TestTokenVerifier_RetriesDiscovery(t *testing.T) {
+func TestApiAuthenticator_IssuerUnavailable(t *testing.T) {
 	issuer := oidctest.NewIssuer(t)
 	token := issuer.Token(t, testAudience)
+	issuer.Close()
 
-	v := newTokenVerifier(issuer.URL, testAudience)
-	v.issuer = "http://127.0.0.1:1"
-	require.Error(t, v.Verify(context.Background(), token))
+	assert.Equal(
+		t,
+		codes.Unavailable,
+		status.Code(newTestAuthenticator(t, issuer.URL).authenticate(withAuthorization("Bearer "+token))),
+	)
+}
 
-	v.issuer = issuer.URL
-	assert.NoError(t, v.Verify(context.Background(), token))
+func newTestAuthenticator(t *testing.T, issuer string) *apiAuthenticator {
+	t.Helper()
+
+	tokens, err := xoidc.NewBearerVerifier(xoidc.BearerConfig{Issuer: issuer, Audience: testAudience})
+	require.NoError(t, err)
+	return &apiAuthenticator{tokens: tokens}
 }

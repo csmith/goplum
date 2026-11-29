@@ -17,7 +17,8 @@ import (
 type Issuer struct {
 	*httptest.Server
 
-	signer jose.Signer
+	signer   jose.Signer
+	idSigner jose.Signer
 }
 
 // NewIssuer starts an issuer that is shut down when the test ends.
@@ -29,18 +30,21 @@ func NewIssuer(t *testing.T) *Issuer {
 		t.Fatal(err)
 	}
 
-	signer, err := jose.NewSigner(
-		jose.SigningKey{
-			Algorithm: jose.RS256,
-			Key:       jose.JSONWebKey{Key: key, KeyID: "test"},
-		},
-		(&jose.SignerOptions{}).WithType("at+jwt"),
-	)
-	if err != nil {
-		t.Fatal(err)
+	newSigner := func(typ jose.ContentType) jose.Signer {
+		signer, err := jose.NewSigner(
+			jose.SigningKey{
+				Algorithm: jose.RS256,
+				Key:       jose.JSONWebKey{Key: key, KeyID: "test"},
+			},
+			(&jose.SignerOptions{}).WithType(typ),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signer
 	}
 
-	i := &Issuer{signer: signer}
+	i := &Issuer{signer: newSigner("at+jwt"), idSigner: newSigner("JWT")}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc(
@@ -73,28 +77,39 @@ func NewIssuer(t *testing.T) *Issuer {
 	return i
 }
 
-// Token signs a token from this issuer for the audience, valid for the next hour.
+// Token signs an access token from this issuer for the audience, valid for the next hour.
 func (i *Issuer) Token(t *testing.T, audience string) string {
 	t.Helper()
-
-	now := time.Now()
-	return i.Sign(
-		t,
-		jwt.Claims{
-			Issuer:   i.URL,
-			Subject:  "user",
-			Audience: jwt.Audience{audience},
-			IssuedAt: jwt.NewNumericDate(now),
-			Expiry:   jwt.NewNumericDate(now.Add(time.Hour)),
-		},
-	)
+	return i.Sign(t, validClaims(i.URL, audience))
 }
 
-// Sign signs a token with the given claims.
+// IDToken signs an ID token from this issuer for the audience, valid for the next hour.
+func (i *Issuer) IDToken(t *testing.T, audience string) string {
+	t.Helper()
+	return sign(t, i.idSigner, validClaims(i.URL, audience))
+}
+
+func validClaims(issuer, audience string) jwt.Claims {
+	now := time.Now()
+	return jwt.Claims{
+		Issuer:   issuer,
+		Subject:  "user",
+		Audience: jwt.Audience{audience},
+		IssuedAt: jwt.NewNumericDate(now),
+		Expiry:   jwt.NewNumericDate(now.Add(time.Hour)),
+	}
+}
+
+// Sign signs an access token with the given claims.
 func (i *Issuer) Sign(t *testing.T, claims jwt.Claims) string {
 	t.Helper()
+	return sign(t, i.signer, claims)
+}
 
-	token, err := jwt.Signed(i.signer).Claims(claims).Serialize()
+func sign(t *testing.T, signer jose.Signer, claims jwt.Claims) string {
+	t.Helper()
+
+	token, err := jwt.Signed(signer).Claims(claims).Serialize()
 	if err != nil {
 		t.Fatal(err)
 	}

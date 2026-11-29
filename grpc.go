@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"chameth.com/goplum/api"
+	xoidc "chameth.com/x/oidc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 )
@@ -210,7 +211,12 @@ func (s *GrpcServer) serverOptions() ([]grpc.ServerOption, error) {
 		return nil, fmt.Errorf("unable to read ca cert: %w", err)
 	}
 
-	auth := &apiAuthenticator{tokens: newTokenVerifier(*oidcIssuer, *oidcAudience)}
+	tokens, err := xoidc.NewBearerVerifier(xoidc.BearerConfig{Issuer: *oidcIssuer, Audience: *oidcAudience})
+	if err != nil {
+		return nil, err
+	}
+
+	auth := &apiAuthenticator{tokens: tokens}
 	return auth.serverOptions(tlsConfig), nil
 }
 

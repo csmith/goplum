@@ -100,9 +100,13 @@ only one is, GoPlum won't enable its API and will report the error in its log.
 Clients send the token as gRPC call metadata, in the form
 `authorization: Bearer <token>`, on every call. GoPlum fetches the issuer's
 discovery document and published keys, and checks each token's signature,
-issuer, audience and expiry. Calls with a missing or invalid token fail with
-the `UNAUTHENTICATED` status. Tokens must be JWTs; opaque tokens aren't
-supported. Any valid token for the audience may make any call.
+issuer, audience and expiry. Tokens must be [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068)
+JWT access tokens, with the `at+jwt` type: ID tokens and opaque tokens aren't
+accepted. Any valid token for the audience may make any call.
+
+Calls with a missing or invalid token fail with the `UNAUTHENTICATED` status.
+If GoPlum can't reach the issuer to fetch its discovery document or keys, calls
+fail with the `UNAVAILABLE` status instead, and may be retried.
 
 The API still uses TLS, but only GoPlum's own certificate and key are needed.
 Clients don't present certificates, so the server certificate can come from a
