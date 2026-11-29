@@ -811,7 +811,10 @@ func Test_Run_PrometheusQuery(t *testing.T) {
 			t,
 			sink.config(),
 			fmt.Sprintf("plugin prometheus {\n url = %q\n bearer_token = \"s3cret\"\n}\n", server.URL),
-			fmt.Sprintf("check prometheus.query \"prom\" {\n query = \"up == 1\"\n interval = %s\n}\n", millis(checkInterval)),
+			fmt.Sprintf(
+				"check prometheus.query \"prom\" {\n query = \"up == 1\"\n interval = %s\n}\n",
+				millis(checkInterval),
+			),
 		),
 		tombstonePath(t),
 	)
@@ -894,7 +897,11 @@ func Test_Run_ShutdownDoesNotWaitForeverForAlerts(t *testing.T) {
 	tombstone := tombstonePath(t)
 	g := startGoplum(
 		t,
-		writeConfig(t, fmt.Sprintf("alert http.webhook \"hook\" {\n url = %q\n}\n", hook.URL), httpCheck("site", site.URL)),
+		writeConfig(
+			t,
+			fmt.Sprintf("alert http.webhook \"hook\" {\n url = %q\n}\n", hook.URL),
+			httpCheck("site", site.URL),
+		),
 		tombstone,
 	)
 
