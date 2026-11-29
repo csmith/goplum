@@ -1,7 +1,8 @@
 # API
 
 GoPlum features an API for extending its functionality in various ways.
-The API uses [gRPC](https://grpc.io/), and requires mutual TLS authentication.
+The API uses [gRPC](https://grpc.io/). Clients authenticate with mutual TLS by
+default, or optionally with an [OIDC access token](#oidc-authentication).
 
 ## Certificate management
 
@@ -84,6 +85,36 @@ report the error in its log file.
 
 Clients will also require the CA certificate, and their own certificate and private
 key.
+
+## OIDC authentication
+
+As an alternative to client certificates, the API can accept OAuth2 access
+tokens issued by an OIDC provider. This suits clients that can't easily hold a
+client certificate, and avoids running a certificate authority.
+
+To enable it, give GoPlum the provider's issuer URL and the audience that tokens
+must be issued for, using the `api-oidc-issuer` and `api-oidc-audience`
+[flags](flags.md#api-oidc-issuer-and-api-oidc-audience). Both must be set: if
+only one is, GoPlum won't enable its API and will report the error in its log.
+
+Clients send the token as gRPC call metadata, in the form
+`authorization: Bearer <token>`, on every call. GoPlum fetches the issuer's
+discovery document and published keys, and checks each token's signature,
+issuer, audience and expiry. Calls with a missing or invalid token fail with
+the `UNAUTHENTICATED` status. Tokens must be JWTs; opaque tokens aren't
+supported. Any valid token for the audience may make any call.
+
+The API still uses TLS, but only GoPlum's own certificate and key are needed.
+Clients don't present certificates, so the server certificate can come from a
+public CA such as Let's Encrypt.
+
+If the CA certificate also exists, GoPlum accepts both: a client may present a
+certificate signed by the CA *or* send a valid token. The warning above about
+public CAs still applies to the CA certificate in that case. If the CA
+certificate file doesn't exist, only tokens are accepted.
+
+Go clients can connect with a token using `api.ConnectWithToken`, which takes an
+`oauth2.TokenSource` in place of the client certificate and key.
 
 ## Methods
 

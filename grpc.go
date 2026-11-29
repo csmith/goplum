@@ -6,8 +6,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
+	"os"
 	"time"
 
 	"chameth.com/goplum/api"
@@ -20,6 +22,17 @@ var (
 	caCert    = flag.String("ca-cert", "ca.crt", "Path to the certificate of the certificate authority for the API")
 	localCert = flag.String("cert", "goplum.crt", "Path to the certificate to use for the API")
 	localKey  = flag.String("key", "goplum.key", "Path to the key to use for the API")
+
+	oidcIssuer = flag.String(
+		"api-oidc-issuer",
+		"",
+		"Issuer URL of the OIDC provider whose access tokens the API accepts",
+	)
+	oidcAudience = flag.String(
+		"api-oidc-audience",
+		"",
+		"Audience that OIDC access tokens for the API must be issued for",
+	)
 )
 
 type GrpcServer struct {
@@ -34,12 +47,12 @@ func NewGrpcServer(plum *Plum) *GrpcServer {
 	}
 }
 
-// Start begins serving the API in the background. If the certificates can't be loaded then goplum runs without an API,
-// and no error is returned.
+// Start begins serving the API in the background. If the API isn't fully configured, or the certificates can't be
+// loaded, then goplum runs without an API, and no error is returned.
 func (s *GrpcServer) Start() error {
-	certs, pool, err := api.LoadCertificates(*localCert, *localKey, *caCert)
+	opts, err := s.serverOptions()
 	if err != nil {
-		slog.Warn("Not starting API: unable to load certificates", "error", err)
+		slog.Warn("Not starting API", "error", err)
 		return nil
 	}
 
@@ -48,19 +61,8 @@ func (s *GrpcServer) Start() error {
 		return fmt.Errorf("unable to listen on port %d for API requests: %w", *apiPort, err)
 	}
 
-	slog.Info("Starting API server", "port", *apiPort)
-	s.server = grpc.NewServer(
-		grpc.Creds(
-			credentials.NewTLS(
-				&tls.Config{
-					ClientAuth:   tls.RequireAndVerifyClientCert,
-					Certificates: certs,
-					ClientCAs:    pool,
-					MinVersion:   tls.VersionTLS13,
-				},
-			),
-		),
-	)
+	slog.Info("Starting API server", "port", *apiPort, "oidc", *oidcIssuer != "")
+	s.server = grpc.NewServer(opts...)
 	api.RegisterGoPlumServer(s.server, s)
 	go func() {
 		if err := s.server.Serve(lis); err != nil {
@@ -159,6 +161,57 @@ func (s *GrpcServer) ResumeCheck(_ context.Context, name *api.CheckName) (*api.C
 	}
 
 	return s.convertCheck(check), nil
+}
+
+// serverOptions configures how clients authenticate. Without OIDC, clients must present a certificate signed by the
+// CA. With OIDC, clients may present either a valid bearer token or, if the CA certificate exists, a certificate.
+func (s *GrpcServer) serverOptions() ([]grpc.ServerOption, error) {
+	if *oidcIssuer == "" && *oidcAudience == "" {
+		certs, pool, err := api.LoadCertificates(*localCert, *localKey, *caCert)
+		if err != nil {
+			return nil, fmt.Errorf("unable to load certificates: %w", err)
+		}
+
+		return []grpc.ServerOption{
+			grpc.Creds(
+				credentials.NewTLS(
+					&tls.Config{
+						ClientAuth:   tls.RequireAndVerifyClientCert,
+						Certificates: certs,
+						ClientCAs:    pool,
+						MinVersion:   tls.VersionTLS13,
+					},
+				),
+			),
+		}, nil
+	}
+
+	if *oidcIssuer == "" || *oidcAudience == "" {
+		return nil, errors.New("both api-oidc-issuer and api-oidc-audience must be set to use OIDC")
+	}
+
+	cert, err := tls.LoadX509KeyPair(*localCert, *localKey)
+	if err != nil {
+		return nil, fmt.Errorf("unable to load certificate: %w", err)
+	}
+
+	tlsConfig := &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS13,
+	}
+
+	if _, err := os.Stat(*caCert); err == nil {
+		pool, err := api.LoadCertPool(*caCert)
+		if err != nil {
+			return nil, err
+		}
+		tlsConfig.ClientCAs = pool
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("unable to read ca cert: %w", err)
+	}
+
+	auth := &apiAuthenticator{tokens: newTokenVerifier(*oidcIssuer, *oidcAudience)}
+	return auth.serverOptions(tlsConfig), nil
 }
 
 func (s *GrpcServer) convertCheck(check *ScheduledCheck) *api.Check {

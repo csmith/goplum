@@ -19,6 +19,29 @@ For more information on the GoPlum API see the [API documentation](api.md).
 
 Default: `7586`.
 
+## api-oidc-issuer and api-oidc-audience
+
+```shell
+# Command line
+goplum --api-oidc-issuer https://auth.example.com \
+  --api-oidc-audience goplum
+
+# Environment variable
+API_OIDC_ISSUER=https://auth.example.com \
+API_OIDC_AUDIENCE=goplum goplum
+```
+
+Lets API clients authenticate with an OIDC access token from the given issuer,
+issued for the given audience, instead of a client certificate. Both must be
+set to enable this; if only one is, the API isn't enabled.
+
+When these are set, the `ca-cert` file is optional: if it exists, clients may
+use either a certificate or a token.
+
+For more information see the [API documentation](api.md#oidc-authentication).
+
+Default: none (OIDC is disabled).
+
 ## ca-cert, cert and key
 
 ```shell
@@ -40,7 +63,9 @@ For information on how to generate these see the [API documentation](api.md).
 
 Defaults: `ca.crt`, `goplum.crt` and `goplum.key`, respectively.
 
-Note: if all three files are not found, GoPlum's API will not be enabled.
+Note: if any of the three files are not found, GoPlum's API will not be enabled.
+When [OIDC authentication](#api-oidc-issuer-and-api-oidc-audience) is enabled,
+the CA certificate isn't required.
 
 ## config
 

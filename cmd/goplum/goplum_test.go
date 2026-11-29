@@ -32,9 +32,13 @@ import (
 
 	"chameth.com/goplum"
 	"chameth.com/goplum/api"
+	"chameth.com/goplum/internal/oidctest"
 	"chameth.com/goplum/plugins/heartbeat"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/oauth2"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -625,6 +629,118 @@ func Test_Run_Api_MissingCertificatesLeaveChecksRunning(t *testing.T) {
 	}
 }
 
+func Test_Run_Api_OIDC(t *testing.T) {
+	issuer := oidctest.NewIssuer(t)
+	certs := generateCerts(t)
+	serverOnly := certPaths{ca: filepath.Join(t.TempDir(), "missing"), cert: certs.cert, key: certs.key}
+	g := startGoplumWithOIDC(
+		t,
+		writeConfig(t, startAlertSink(t).config(), httpCheck("site", startSite(t).URL)),
+		tombstonePath(t),
+		serverOnly,
+		issuer.URL,
+		"goplum",
+	)
+
+	client := dialWithToken(t, g.apiPort, certs.ca, issuer.Token(t, "goplum"))
+
+	ctx, cancel := context.WithTimeout(context.Background(), waitTimeout)
+	defer cancel()
+
+	checks, err := client.GetChecks(ctx, &api.Empty{})
+	require.NoError(t, err)
+	require.Len(t, checks.GetChecks(), 1)
+
+	results, err := client.Results(ctx, &api.Empty{})
+	require.NoError(t, err)
+	result, err := results.Recv()
+	require.NoError(t, err)
+	assert.Equal(t, "site", result.GetCheck())
+
+	t.Run(
+		"rejects tokens for another audience",
+		func(t *testing.T) {
+			client := dialWithToken(t, g.apiPort, certs.ca, issuer.Token(t, "other"))
+
+			_, err := client.GetChecks(ctx, &api.Empty{})
+			assert.Equal(t, codes.Unauthenticated, status.Code(err))
+
+			results, err := client.Results(ctx, &api.Empty{})
+			require.NoError(t, err)
+			_, err = results.Recv()
+			assert.Equal(t, codes.Unauthenticated, status.Code(err))
+		},
+	)
+
+	t.Run(
+		"rejects client certificates without a CA",
+		func(t *testing.T) {
+			_, err := dial(t, g.apiPort, certs).GetChecks(ctx, &api.Empty{})
+			assert.Equal(t, codes.Unauthenticated, status.Code(err))
+		},
+	)
+}
+
+func Test_Run_Api_OIDCAndCertificates(t *testing.T) {
+	issuer := oidctest.NewIssuer(t)
+	g := startGoplumWithOIDC(t, writeConfig(t), tombstonePath(t), generateCerts(t), issuer.URL, "goplum")
+
+	ctx, cancel := context.WithTimeout(context.Background(), waitTimeout)
+	defer cancel()
+
+	_, err := dial(t, g.apiPort, g.certs).GetChecks(ctx, &api.Empty{})
+	assert.NoError(t, err, "client certificates should be accepted")
+
+	_, err = dialWithToken(t, g.apiPort, g.certs.ca, issuer.Token(t, "goplum")).GetChecks(ctx, &api.Empty{})
+	assert.NoError(t, err, "tokens should be accepted")
+
+	_, err = dialWithToken(t, g.apiPort, g.certs.ca, "nonsense").GetChecks(ctx, &api.Empty{})
+	assert.Equal(t, codes.Unauthenticated, status.Code(err))
+
+	untrusted := generateCerts(t)
+	_, err = dial(
+		t,
+		g.apiPort,
+		certPaths{ca: g.certs.ca, cert: untrusted.cert, key: untrusted.key},
+	).GetChecks(ctx, &api.Empty{})
+	assert.Error(t, err, "untrusted client certificates should be rejected")
+}
+
+func Test_Run_Api_IncompleteOIDCDisablesApi(t *testing.T) {
+	site := startSite(t)
+	port := freePort(t)
+	signals := make(chan os.Signal, 1)
+	done := make(chan error, 1)
+
+	go func() {
+		done <- runGoplumWithOIDC(
+			writeConfig(t, startAlertSink(t).config(), httpCheck("site", site.URL)),
+			tombstonePath(t),
+			generateCerts(t),
+			"https://issuer.example.com",
+			"",
+			port,
+			signals,
+		)
+	}()
+
+	site.waitForMoreRequests(t, 2)
+
+	conn, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err == nil {
+		_ = conn.Close()
+	}
+	assert.Error(t, err, "the API port should not be open")
+
+	signals <- syscall.SIGTERM
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(waitTimeout):
+		require.Fail(t, "goplum didn't stop")
+	}
+}
+
 func Test_Run_Includes(t *testing.T) {
 	sink := startAlertSink(t)
 	site := startSite(t)
@@ -953,16 +1069,30 @@ type goplumInstance struct {
 func startGoplum(t *testing.T, config, tombstone string) *goplumInstance {
 	t.Helper()
 
+	g := startGoplumWithOIDC(t, config, tombstone, generateCerts(t), "", "")
+	g.client = dial(t, g.apiPort, g.certs)
+	return g
+}
+
+// startGoplumWithOIDC starts goplum and waits for its API to listen, without connecting a client.
+func startGoplumWithOIDC(
+	t *testing.T,
+	config, tombstone string,
+	certs certPaths,
+	issuer, audience string,
+) *goplumInstance {
+	t.Helper()
+
 	g := &goplumInstance{
 		apiPort: freePort(t),
-		certs:   generateCerts(t),
+		certs:   certs,
 		signals: make(chan os.Signal, 1),
 		done:    make(chan error, 1),
 	}
 	t.Cleanup(func() { g.stop(t) })
 
 	go func() {
-		g.done <- runGoplum(config, tombstone, g.certs, g.apiPort, g.signals)
+		g.done <- runGoplumWithOIDC(config, tombstone, g.certs, issuer, audience, g.apiPort, g.signals)
 	}()
 
 	require.Eventually(
@@ -980,7 +1110,6 @@ func startGoplum(t *testing.T, config, tombstone string) *goplumInstance {
 		"API didn't start listening",
 	)
 
-	g.client = dial(t, g.apiPort, g.certs)
 	return g
 }
 
@@ -1026,11 +1155,23 @@ func (g *goplumInstance) waitForState(t *testing.T, name string, state api.Statu
 }
 
 func runGoplum(config, tombstone string, certs certPaths, apiPort int, signals <-chan os.Signal) error {
+	return runGoplumWithOIDC(config, tombstone, certs, "", "", apiPort, signals)
+}
+
+func runGoplumWithOIDC(
+	config, tombstone string,
+	certs certPaths,
+	issuer, audience string,
+	apiPort int,
+	signals <-chan os.Signal,
+) error {
 	settings := map[string]string{
-		"api-port": strconv.Itoa(apiPort),
-		"ca-cert":  certs.ca,
-		"cert":     certs.cert,
-		"key":      certs.key,
+		"api-port":          strconv.Itoa(apiPort),
+		"ca-cert":           certs.ca,
+		"cert":              certs.cert,
+		"key":               certs.key,
+		"api-oidc-issuer":   issuer,
+		"api-oidc-audience": audience,
 	}
 	for name, value := range settings {
 		if err := flag.Set(name, value); err != nil {
@@ -1046,6 +1187,21 @@ func dial(t *testing.T, port int, certs certPaths) api.GoPlumClient {
 	t.Helper()
 
 	conn, err := api.Connect(net.JoinHostPort("localhost", strconv.Itoa(port)), certs.cert, certs.key, certs.ca)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	return api.NewGoPlumClient(conn)
+}
+
+// dialWithToken connects to the API with an OIDC access token, trusting the CA for the server's certificate.
+func dialWithToken(t *testing.T, port int, ca, token string) api.GoPlumClient {
+	t.Helper()
+
+	conn, err := api.ConnectWithToken(
+		net.JoinHostPort("localhost", strconv.Itoa(port)),
+		oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token}),
+		ca,
+	)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 

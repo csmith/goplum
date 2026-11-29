@@ -5,8 +5,10 @@ go 1.27.4
 require (
 	chameth.com/x v0.0.4
 	dario.cat/mergo v1.0.2
+	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/csmith/envflag/v2 v2.0.0
 	github.com/csmith/slogflags v1.2.0
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/goccy/go-yaml v1.19.2
 	github.com/gosnmp/gosnmp v1.47.0
