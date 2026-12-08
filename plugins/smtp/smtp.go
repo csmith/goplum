@@ -46,8 +46,7 @@ func (s SendAlert) Send(details goplum.AlertDetails) error {
 	defer cancel()
 
 	host, _, _ := net.SplitHostPort(s.Server)
-	return xsmtp.SendMail(
-		ctx,
+	return xsmtp.SendMail(ctx,
 		s.Server,
 		smtp.PlainAuth("", s.Username, s.Password, host),
 		s.From,

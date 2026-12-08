@@ -45,8 +45,7 @@ func run() error {
 	defer stop()
 
 	slog.Info("Serving dashboard", "address", *listen, "server", *server)
-	return xhttp.ListenAndServe(
-		ctx,
+	return xhttp.ListenAndServe(ctx,
 		&http.Server{
 			Addr:    *listen,
 			Handler: newDashboard(api.NewGoPlumClient(conn)),
