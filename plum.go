@@ -775,7 +775,7 @@ func (p *Plum) updateStatus(c *ScheduledCheck, _ Result) {
 }
 
 func (p *Plum) logCheck(c *ScheduledCheck, result Result) {
-	slog.Info(
+	slog.Debug(
 		"Check executed",
 		slog.String("check", c.Name),
 		slog.Any("duration", result.Facts[CheckTime]),

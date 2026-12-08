@@ -94,7 +94,8 @@ LOG_LEVEL=debug LOG_FORMAT=json goplum
 ```
 
 Sets the lowest level of logs to output (`debug`, `info`, `warn` or `error`),
-and whether logs are written as `text` or `json`.
+and whether logs are written as `text` or `json`. Routine activity, such as
+each check being executed, is only logged at `debug`.
 
 Defaults: `info` and `text`, respectively.
 
@@ -112,7 +113,7 @@ Deprecated: use `--log.level warn` instead. This flag will be removed in a
 future release.
 
 Sets the default log level to `warn`, hiding logs from normal operations such
-as checks being executed. An explicit `--log.level` takes precedence.
+as alerts being raised. An explicit `--log.level` takes precedence.
 
 Default: `false`
 

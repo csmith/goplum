@@ -11,6 +11,7 @@
   remove its `theme` setting
 - Docker images now list third-party licences in a single `/notices/CREDITS` file
 - Fix data races that could briefly show wrong check state in the API and `plumdash`
+- Executed checks and received heartbeats are now only logged at `debug` level
 
 ## 1.4.0 - 2026-11-12
 

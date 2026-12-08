@@ -89,7 +89,7 @@ func (r *receiver) ServeHTTP(writer http.ResponseWriter, request *http.Request) 
 
 	id := strings.ToLower(strings.TrimPrefix(request.URL.Path, r.path))
 	if check, ok := r.checks[id]; ok {
-		slog.Info("Received heartbeat")
+		slog.Debug("Received heartbeat")
 		check.mu.Lock()
 		check.received = time.Now()
 		check.mu.Unlock()
