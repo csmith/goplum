@@ -2,7 +2,9 @@ package heartbeat
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -65,4 +67,25 @@ func TestReceivedCheck_Validate_allowsSameCheckTwice(t *testing.T) {
 	check := newReceivedCheck(&Plugin{}, "0123456789abcdef0123456789abcdef")
 	require.NoError(t, check.Validate())
 	assert.NoError(t, check.Validate())
+}
+
+func TestPlugin_Start_stopsWhenCancelled(t *testing.T) {
+	p := &Plugin{Path: "/heartbeat/"}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped, err := p.Start(ctx)
+	require.NoError(t, err)
+
+	cancel()
+	<-stopped
+}
+
+func TestPlugin_Start_failsIfPortIsInUse(t *testing.T) {
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", ":0")
+	require.NoError(t, err)
+	defer l.Close()
+
+	p := &Plugin{Port: l.Addr().(*net.TCPAddr).Port}
+	_, err = p.Start(t.Context())
+	assert.Error(t, err)
 }

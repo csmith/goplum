@@ -196,16 +196,26 @@ func (p *Plum) SaveState(tombStonePath string) error {
 	return NewTombStone(p.Checks).Save(tombStonePath)
 }
 
-// StartPlugins starts the long-lived work of each plugin used by the config.
-func (p *Plum) StartPlugins() error {
+// StartPlugins starts the long-lived work of each plugin used by the config, which runs until ctx is cancelled. The
+// returned channel is closed once all of that work has stopped.
+func (p *Plum) StartPlugins(ctx context.Context) (<-chan struct{}, error) {
+	var running sync.WaitGroup
 	for name := range p.usedPlugins {
 		if s, ok := p.plugins[name].(Starter); ok {
-			if err := s.Start(); err != nil {
-				return fmt.Errorf("unable to start plugin %s: %w", name, err)
+			stopped, err := s.Start(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("unable to start plugin %s: %w", name, err)
 			}
+			running.Go(func() { <-stopped })
 		}
 	}
-	return nil
+
+	stopped := make(chan struct{})
+	go func() {
+		running.Wait()
+		close(stopped)
+	}()
+	return stopped, nil
 }
 
 // Run schedules checks until ctx is cancelled, then waits for any running checks and alerts to finish. Cancelling ctx
@@ -960,7 +970,11 @@ func Run(plugins map[string]Plugin, configPath, tombStonePath string, signals <-
 		slog.Warn("Unable to restore state from tombstone", "error", err)
 	}
 
-	if err := p.StartPlugins(); err != nil {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	pluginsStopped, err := p.StartPlugins(ctx)
+	if err != nil {
 		return err
 	}
 
@@ -968,9 +982,6 @@ func Run(plugins map[string]Plugin, configPath, tombStonePath string, signals <-
 	if err := api.Start(); err != nil {
 		return err
 	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
 	stopped := make(chan struct{})
 	go func() {
@@ -983,10 +994,16 @@ func Run(plugins map[string]Plugin, configPath, tombStonePath string, signals <-
 	api.Stop()
 	cancel()
 
+	timeout := time.After(shutdownTimeout)
 	select {
 	case <-stopped:
-	case <-time.After(shutdownTimeout):
+	case <-timeout:
 		slog.Warn("Timed out waiting for running checks and alerts to finish")
+	}
+	select {
+	case <-pluginsStopped:
+	case <-timeout:
+		slog.Warn("Timed out waiting for plugins to stop")
 	}
 
 	if err := p.SaveState(tombStonePath); err != nil {

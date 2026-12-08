@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"chameth.com/goplum"
@@ -1051,4 +1052,57 @@ func TestWebhookAlert_SendsLinkInJson(t *testing.T) {
 			},
 		)
 	}
+}
+
+type startingPlugin struct {
+	started bool
+}
+
+func (s *startingPlugin) Check(string) goplum.Check { return &fixedCheck{state: goplum.StateGood} }
+
+func (s *startingPlugin) Alert(string) goplum.Alert { return nil }
+
+func (s *startingPlugin) Start(ctx context.Context) (<-chan struct{}, error) {
+	s.started = true
+	stopped := make(chan struct{})
+	go func() {
+		<-ctx.Done()
+		close(stopped)
+	}()
+	return stopped, nil
+}
+
+func TestStartPlugins_StopsPluginsWhenContextIsCancelled(t *testing.T) {
+	synctest.Test(
+		t,
+		func(t *testing.T) {
+			dir := t.TempDir()
+			writeConfig(t, dir, "goplum.conf", "check starter.fixed \"c\" {\n  alerts = [\"-\"]\n}\n")
+
+			starter := &startingPlugin{}
+			plum := goplum.NewPlum()
+			plum.RegisterPlugins(map[string]goplum.Plugin{"starter": starter})
+			require.NoError(t, plum.ReadConfig(filepath.Join(dir, "goplum.conf")))
+
+			ctx, cancel := context.WithCancel(t.Context())
+			stopped, err := plum.StartPlugins(ctx)
+			require.NoError(t, err)
+			assert.True(t, starter.started)
+
+			synctest.Wait()
+			select {
+			case <-stopped:
+				t.Fatal("plugins stopped before the context was cancelled")
+			default:
+			}
+
+			cancel()
+			synctest.Wait()
+			select {
+			case <-stopped:
+			default:
+				t.Fatal("plugins didn't stop when the context was cancelled")
+			}
+		},
+	)
 }

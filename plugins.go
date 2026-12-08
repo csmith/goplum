@@ -282,8 +282,11 @@ type Validator interface {
 
 // Starter is implemented by plugins that need to start long-lived work, such as listening for connections. Start is
 // called once the config has loaded and any saved state has been restored, and never when only validating the config.
+//
+// Start should return once the work has started, or an error if it couldn't be. The work must stop when ctx is
+// cancelled at shutdown, and close the returned channel once it has.
 type Starter interface {
-	Start() error
+	Start(ctx context.Context) (stopped <-chan struct{}, err error)
 }
 
 // LongRunning is implemented by checks that intentionally run for a long period of time. Checks that implement

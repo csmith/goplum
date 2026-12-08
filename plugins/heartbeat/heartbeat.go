@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"chameth.com/goplum"
+	xhttp "chameth.com/x/http"
 )
 
 type Plugin struct {
@@ -47,14 +48,14 @@ func (p *Plugin) Validate() error {
 	return nil
 }
 
-func (p *Plugin) Start() error {
+func (p *Plugin) Start(ctx context.Context) (<-chan struct{}, error) {
 	// Hand the registered checks over to the server, so that checks from a later config load can reuse their IDs.
 	handler := &receiver{path: p.Path, checks: p.checks}
 	p.checks = nil
 
-	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", fmt.Sprintf(":%d", p.Port))
+	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", fmt.Sprintf(":%d", p.Port))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	slog.Info("Heartbeat plugin listening", "port", p.Port)
 
@@ -64,8 +65,15 @@ func (p *Plugin) Start() error {
 		ReadTimeout:       10 * time.Second,
 		IdleTimeout:       time.Minute,
 	}
-	go server.Serve(l)
-	return nil
+
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		if err := xhttp.Serve(ctx, server, l); err != nil {
+			slog.Error("Heartbeat server stopped", "error", err)
+		}
+	}()
+	return stopped, nil
 }
 
 type receiver struct {
