@@ -5,3 +5,4 @@
 *.crl
 *.csr
 /*.conf
+.claude/settings.local.json
