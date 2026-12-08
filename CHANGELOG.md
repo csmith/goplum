@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 - 2026-12-08
 
 - Add optional OIDC access token authentication for the API, with the
   `--api-oidc-issuer` and `--api-oidc-audience` flags
