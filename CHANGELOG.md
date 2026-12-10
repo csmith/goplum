@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The API's `Check` message now includes the check's settings, link and
+  redacted parameters
+
 ## 1.5.0 - 2026-12-08
 
 - Add optional OIDC access token authentication for the API, with the

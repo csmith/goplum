@@ -3,6 +3,7 @@ package goplum
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,6 +18,8 @@ import (
 	xoidc "chameth.com/x/oidc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 var (
@@ -286,7 +289,7 @@ func (s *GrpcServer) convertCheck(check *ScheduledCheck) *api.Check {
 	check.mu.Lock()
 	defer check.mu.Unlock()
 
-	return &api.Check{
+	res := &api.Check{
 		Name:      check.Name,
 		Type:      check.Type,
 		LastRun:   check.LastRun.Unix(),
@@ -294,7 +297,48 @@ func (s *GrpcServer) convertCheck(check *ScheduledCheck) *api.Check {
 		State:     s.convertState(check.State),
 		Suspended: check.Suspended,
 		History:   s.convertHistory(check.Name, check.History),
+		Config:    s.convertConfig(check),
 	}
+
+	if c := check.Config; c != nil {
+		res.Link = expandLink(c.Link, check.Name, check.Type)
+		res.Settings = &api.CheckSettings{
+			Alerts:           c.Alerts,
+			Groups:           c.Groups,
+			Interval:         durationpb.New(c.Interval),
+			Timeout:          durationpb.New(c.Timeout),
+			Reminder:         durationpb.New(c.Reminder),
+			GoodThreshold:    int32(c.GoodThreshold),
+			FailingThreshold: int32(c.FailingThreshold),
+		}
+	}
+
+	return res
+}
+
+// convertConfig gives the check's parameters as alerts see them once encoded as JSON, with secrets redacted.
+func (s *GrpcServer) convertConfig(check *ScheduledCheck) *structpb.Struct {
+	if check.Check == nil {
+		return nil
+	}
+
+	b, err := json.Marshal(redact(check.Check))
+	if err != nil {
+		slog.Warn("Unable to encode check config for the API", "check", check.Name, "error", err)
+		return nil
+	}
+
+	var fields map[string]any
+	if err := json.Unmarshal(b, &fields); err != nil || fields == nil {
+		return nil
+	}
+
+	res, err := structpb.NewStruct(fields)
+	if err != nil {
+		slog.Warn("Unable to encode check config for the API", "check", check.Name, "error", err)
+		return nil
+	}
+	return res
 }
 
 func (s *GrpcServer) convertHistory(name string, history ResultHistory) []*api.Result {

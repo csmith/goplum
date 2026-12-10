@@ -2,6 +2,9 @@ syntax = "proto3";
 package api;
 option go_package = "chameth.com/goplum/api";
 
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+
 enum Status {
   INDETERMINATE = 0;
   GOOD = 1;
@@ -24,6 +27,21 @@ message Check {
   Status state = 5;
   bool suspended = 6;
   repeated Result history = 7;
+  // The check's own parameters, with secrets redacted, as given in alerts.
+  google.protobuf.Struct config = 8;
+  // The check's link with its placeholders expanded, or empty if there isn't one.
+  string link = 9;
+  CheckSettings settings = 10;
+}
+
+message CheckSettings {
+  repeated string alerts = 1;
+  repeated string groups = 2;
+  google.protobuf.Duration interval = 3;
+  google.protobuf.Duration timeout = 4;
+  google.protobuf.Duration reminder = 5;
+  int32 good_threshold = 6;
+  int32 failing_threshold = 7;
 }
 
 message Fact {

@@ -63,6 +63,77 @@ func TestGrpcServer_GetCheckSendsCheckTimeAsInt(t *testing.T) {
 	assert.Equal(t, int64(check.LastResult().Facts[CheckTime].(time.Duration)), facts[0].GetInt())
 }
 
+type configuredCheck struct {
+	Url      string `redact:"url"`
+	Password string `redact:"true"`
+	Query    string
+}
+
+func (configuredCheck) Execute(context.Context) Result {
+	return GoodResult()
+}
+
+func TestGrpcServer_GetCheckIncludesRedactedConfig(t *testing.T) {
+	p := NewPlum()
+	p.Checks["web"] = &ScheduledCheck{
+		Name: "web",
+		Type: "http.get",
+		Check: configuredCheck{
+			Url:      "https://user:pass@example.com/",
+			Password: "hunter2",
+			Query:    "up",
+		},
+		Config: &CheckSettings{},
+	}
+
+	res, err := NewGrpcServer(p).GetCheck(t.Context(), &api.CheckName{Name: "web"})
+	require.NoError(t, err)
+
+	assert.Equal(
+		t,
+		map[string]any{
+			"Url":      "https://user:xxxxx@example.com/",
+			"Password": "[redacted]",
+			"Query":    "up",
+		},
+		res.GetConfig().AsMap(),
+	)
+}
+
+func TestGrpcServer_GetChecksIncludesSettings(t *testing.T) {
+	p := NewPlum()
+	p.Checks["web"] = &ScheduledCheck{
+		Name:  "web",
+		Type:  "http.get",
+		Check: goodCheck{},
+		Config: &CheckSettings{
+			Alerts:           []string{"*"},
+			Groups:           []string{"prod"},
+			Interval:         30 * time.Second,
+			Timeout:          5 * time.Second,
+			Reminder:         time.Hour,
+			GoodThreshold:    2,
+			FailingThreshold: 3,
+			Link:             "https://runbooks.example.com/{type}/{name}",
+		},
+	}
+
+	res, err := NewGrpcServer(p).GetChecks(t.Context(), &api.Empty{})
+	require.NoError(t, err)
+	require.Len(t, res.GetChecks(), 1)
+
+	check := res.GetChecks()[0]
+	assert.Equal(t, "https://runbooks.example.com/http.get/web", check.GetLink())
+	settings := check.GetSettings()
+	assert.Equal(t, []string{"*"}, settings.GetAlerts())
+	assert.Equal(t, []string{"prod"}, settings.GetGroups())
+	assert.Equal(t, 30*time.Second, settings.GetInterval().AsDuration())
+	assert.Equal(t, 5*time.Second, settings.GetTimeout().AsDuration())
+	assert.Equal(t, time.Hour, settings.GetReminder().AsDuration())
+	assert.Equal(t, int32(2), settings.GetGoodThreshold())
+	assert.Equal(t, int32(3), settings.GetFailingThreshold())
+}
+
 func TestGrpcServer_ResumeCheckSchedulesCheckWithoutWaiting(t *testing.T) {
 	synctest.Test(
 		t,

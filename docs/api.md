@@ -138,6 +138,10 @@ a much finer granularity than alerts).
 Returns a list of all checks known to GoPlum, their current states, and their
 most recent results (newest first).
 
+Each check also carries its settings (interval, timeout, thresholds, groups and
+so on), its link, and its own parameters as `config`. The `config` is the same
+object alerts carry, with secrets redacted in the same way.
+
 ### GetCheck(CheckName): Check
 
 Returns a single check with the given name, or an error if that check is not found.
