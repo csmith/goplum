@@ -4,6 +4,8 @@
 
 - The API's `Check` message now includes the check's settings, link and
   redacted parameters
+- Update to Go 1.27.5 (GO-2026-7051, CVE-2026-97044)
+- Update golang.org/x/net to 0.64.0 (GO-2026-7051, CVE-2026-97044)
 
 ## 1.5.0 - 2026-12-08
 
