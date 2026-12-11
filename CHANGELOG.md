@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 - 2026-12-11
 
 - The API's `Check` message now includes the check's settings, link and
   redacted parameters
