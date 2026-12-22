@@ -217,6 +217,7 @@ If they're not specified then Goplum's built-in defaults will be used.
 | `good_threshold` | The number of checks that must pass in a row before a recovery alert is raised (1 to 10). | `2` |
 | `reminder` | If set, a reminder alert will be sent periodically while a check remains in a failing state. A value of `0s` disables reminders. The actual interval between reminders will be rounded up to the next multiple of the check interval. | `0s` (disabled) |
 | `link` | A URL to send with alerts, such as a runbook or dashboard. `{name}` is replaced with the check's name (URL path-escaped) and `{type}` with its type, so one link can be shared by a group of checks. | None |
+| `message` | The description of the problem to send in failure alerts, overriding the default check message | None |
 
 For example, to change the `interval` and `timeout` for all checks:
 
@@ -236,6 +237,27 @@ check http.get "get" {
   alerts = ["Text Bob"]
 }
 ```
+
+### Custom messages
+
+When a check fails, the alert includes a description of the problem. You can replace
+this with your own wording using the `message` setting:
+
+```goplum
+check http.get "website" {
+  url = "https://www.example.com/"
+  message = "customers can't reach the website: {detail}"
+}
+```
+
+If the website returns an error, the alert will read "Check 'website' is now failing
+(customers can't reach the website: Bad status code: 503), was good."
+
+`{detail}` is replaced with the original description, `{name}` with the check's name and
+`{type}` with its type. 
+
+Some checks have extra placeholders, which are listed in the documentation for each plugin. 
+If a placeholder isn't available for a particular failure, it is left as is in the message.
 
 ### Groups and Alert Storm Prevention
 

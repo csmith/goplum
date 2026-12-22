@@ -114,5 +114,24 @@ With either set, zero is an ordinary value. Each series must be within the
 limits (inclusive), and failures report the value and the limit it broke. The
 check still fails if the query returns no series, or any value is `NaN`.
 
+#### Messages
+
+A [custom message](../../README.md#custom-messages) can use `{value}`, `{at_least}`, `{at_most}`
+and any label returned by the query:
+
+```goplum
+check prometheus.query "disk space" {
+  query = "100 * node_filesystem_avail_bytes / node_filesystem_size_bytes"
+  at_least = 15
+  message = "{device} has {value}% free, minimum {at_least}%"
+}
+```
+
+Numbers are rounded to two decimal places. If several series fail, the message is
+repeated for each of the first five. Labels called `name`, `type`, `detail` or `value`
+can't be used directly, but can be renamed in the query with `label_replace`.
+
+#### Quoting
+
 PromQL accepts single-quoted label values, so queries don't need to escape
 Goplum's double quotes.

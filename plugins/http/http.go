@@ -144,7 +144,8 @@ func (g GetCheck) Execute(ctx context.Context) goplum.Result {
 	defer r.Body.Close()
 
 	if r.StatusCode < g.MinStatusCode || r.StatusCode > g.MaxStatusCode {
-		return goplum.FailingResult("Bad status code: %d", r.StatusCode)
+		return goplum.FailingResult("Bad status code: %d", r.StatusCode).
+			WithFailure(map[string]any{"status": r.StatusCode})
 	}
 
 	if len(g.Content) > 0 {
@@ -170,7 +171,8 @@ func (g GetCheck) Execute(ctx context.Context) goplum.Result {
 
 		remaining := time.Until(r.TLS.PeerCertificates[0].NotAfter)
 		if remaining < g.CertificateValidity {
-			return goplum.FailingResult("Certificate expires in %s", remaining)
+			return goplum.FailingResult("Certificate expires in %s", remaining).
+				WithFailure(map[string]any{"expires": remaining})
 		}
 	}
 

@@ -636,3 +636,19 @@ func TestPlugin_Validate(t *testing.T) {
 		)
 	}
 }
+
+func TestQueryCheck_Failures(t *testing.T) {
+	check := QueryCheck{Query: "up", AtLeast: new(1.0)}
+	result := check.evaluate([]sample{
+		{labels: map[string]string{"host": "a"}, value: 2},
+		{labels: map[string]string{"host": "b", "value": "label"}, value: 0},
+	})
+
+	assert.Equal(
+		t,
+		[]map[string]any{
+			{"host": "b", "value": 0.0, "at_least": 1.0},
+		},
+		result.Failures,
+	)
+}

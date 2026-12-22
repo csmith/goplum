@@ -119,15 +119,20 @@ func (g *ReceivedCheck) Execute(_ context.Context) goplum.Result {
 	if received.IsZero() {
 		// We've not received a heartbeat since we started
 		if delta := time.Since(created); delta > g.Within {
-			return goplum.FailingResult("No heartbeat received in %s", delta)
+			return noHeartbeat(delta)
 		}
 		return goplum.IndeterminateResult("No heartbeat received since monitoring started at %s", created)
 	}
 
 	if delta := time.Since(received); delta > g.Within {
-		return goplum.FailingResult("No heartbeat received in %s", delta)
+		return noHeartbeat(delta)
 	}
 	return goplum.GoodResult()
+}
+
+func noHeartbeat(elapsed time.Duration) goplum.Result {
+	return goplum.FailingResult("No heartbeat received in %s", elapsed).
+		WithFailure(map[string]any{"elapsed": elapsed})
 }
 
 var idRegex = regexp.MustCompile("^[0-9a-f]{32}$")

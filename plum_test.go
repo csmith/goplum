@@ -990,6 +990,23 @@ func TestRaiseAlerts_ExpandsLink(t *testing.T) {
 	}
 }
 
+func TestRaiseAlerts_UsesMessage(t *testing.T) {
+	plum := loadConfig(
+		t,
+		"alert debug.sysout \"test\" {}\n\ndefaults {\n  message = \"from defaults\"\n}\n\n"+
+			"group \"g\" {\n  defaults {\n    message = \"{name} broke: {detail}\"\n  }\n}\n\n"+
+			"check debug.random \"c\" {\n  percent_good = 0\n  failing_threshold = 1\n  groups = [\"g\"]\n}\n",
+	)
+	alert := &recordingAlert{}
+	plum.Alerts["test"] = alert
+
+	plum.RunCheck(plum.Checks["c"])
+
+	require.Len(t, alert.details, 1)
+	assert.Contains(t, alert.details[0].Text, "is now failing (c broke: Random value ")
+	assert.True(t, strings.HasPrefix(alert.details[0].LastResult.Detail, "Random value "))
+}
+
 func TestRaiseAlerts_RemindersCarryLink(t *testing.T) {
 	plum := loadConfig(
 		t,

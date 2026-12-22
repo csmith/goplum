@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add a `message` check setting to customise how failures are described
+
 ## 1.6.0 - 2026-12-11
 
 - The API's `Check` message now includes the check's settings, link and

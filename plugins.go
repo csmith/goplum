@@ -105,6 +105,8 @@ type Result struct {
 	Detail string `json:"detail,omitempty"`
 	// Facts provides details about the check and/or the remote service, such as the response time or version.
 	Facts map[Fact]any `json:"facts,omitempty"`
+	// Failures holds the message placeholders for each problem found.
+	Failures []map[string]any `json:"-"`
 }
 
 // GoodResult creates a new result indicating the service is in a good state.
@@ -131,6 +133,12 @@ func FailingResult(format string, a ...any) Result {
 		Time:   time.Now(),
 		Detail: fmt.Sprintf(format, a...),
 	}
+}
+
+// WithFailure returns the result with an additional entry in Failures.
+func (r Result) WithFailure(values map[string]any) Result {
+	r.Failures = append(r.Failures, values)
+	return r
 }
 
 // AlertDetails contains information about a triggered alert

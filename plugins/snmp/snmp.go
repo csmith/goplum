@@ -152,13 +152,26 @@ func (c IntCheck) Execute(ctx context.Context) goplum.Result {
 
 		val := gosnmp.ToBigInt(variable.Value)
 		if val.Cmp(big.NewInt(c.AtLeast)) == -1 {
-			return goplum.FailingResult("OID %s returned %d, must be at least %d", variable.Name, val, c.AtLeast)
+			return goplum.FailingResult("OID %s returned %d, must be at least %d", variable.Name, val, c.AtLeast).
+				WithFailure(c.failure(variable.Name, val))
 		} else if val.Cmp(big.NewInt(c.AtMost)) == 1 {
-			return goplum.FailingResult("OID %s returned %d, must be at most %d", variable.Name, val, c.AtMost)
+			return goplum.FailingResult("OID %s returned %d, must be at most %d", variable.Name, val, c.AtMost).
+				WithFailure(c.failure(variable.Name, val))
 		}
 	}
 
 	return goplum.GoodResult()
+}
+
+func (c IntCheck) failure(oid string, value *big.Int) map[string]any {
+	values := map[string]any{"oid": oid, "value": value}
+	if c.AtLeast != math.MinInt64 {
+		values["at_least"] = c.AtLeast
+	}
+	if c.AtMost != math.MaxInt64 {
+		values["at_most"] = c.AtMost
+	}
+	return values
 }
 
 func isNumeric(t gosnmp.Asn1BER) bool {

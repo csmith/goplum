@@ -32,6 +32,7 @@ type CheckSettings struct {
 	GoodThreshold    int `config:"good_threshold"`
 	FailingThreshold int `config:"failing_threshold"`
 	Link             string
+	Message          string
 }
 
 type Group struct {
@@ -95,6 +96,7 @@ func (c CheckSettings) Copy() CheckSettings {
 		GoodThreshold:    c.GoodThreshold,
 		FailingThreshold: c.FailingThreshold,
 		Link:             c.Link,
+		Message:          c.Message,
 	}
 }
 
@@ -796,14 +798,15 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 		Link:          expandLink(c.Config.Link, c.Name, c.Type),
 	}
 
-	hasDetail := len(details.LastResult.Detail) > 0
+	description := describeResult(c, lastResult)
+	hasDetail := len(description) > 0
 	switch {
 	case isReminder && hasDetail:
 		details.Text = fmt.Sprintf(
 			"Check '%s' is still %s (%s).",
 			details.Name,
 			details.NewState,
-			details.LastResult.Detail,
+			description,
 		)
 	case isReminder:
 		details.Text = fmt.Sprintf("Check '%s' is still %s.", details.Name, details.NewState)
@@ -812,7 +815,7 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 			"Check '%s' is now %s (%s), was %s.",
 			details.Name,
 			details.NewState,
-			details.LastResult.Detail,
+			description,
 			details.PreviousState,
 		)
 	default:

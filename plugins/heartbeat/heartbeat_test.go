@@ -89,3 +89,20 @@ func TestPlugin_Start_failsIfPortIsInUse(t *testing.T) {
 	_, err = p.Start(t.Context())
 	assert.Error(t, err)
 }
+
+func TestReceivedCheck_Execute_givesElapsedTime(t *testing.T) {
+	for name, received := range map[string]time.Time{
+		"never received": {},
+		"overdue":        time.Now().Add(-2 * time.Hour),
+	} {
+		t.Run(name, func(t *testing.T) {
+			check := newReceivedCheck(&Plugin{}, "")
+			check.created = time.Now().Add(-2 * time.Hour)
+			check.received = received
+
+			result := check.Execute(context.Background())
+			require.Len(t, result.Failures, 1)
+			assert.InDelta(t, 2*time.Hour, result.Failures[0]["elapsed"], float64(time.Minute))
+		})
+	}
+}

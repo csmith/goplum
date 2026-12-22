@@ -2,6 +2,7 @@ package snmp
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"runtime"
@@ -177,4 +178,21 @@ func openFds(t *testing.T) int {
 	entries, err := os.ReadDir("/proc/self/fd")
 	require.NoError(t, err)
 	return len(entries)
+}
+
+func TestIntCheck_Failures(t *testing.T) {
+	const oid = ".1.3.6.1.2.1.1.3.0"
+	check := Plugin{}.Check("int").(IntCheck)
+	check.Agent = "127.0.0.1"
+	check.Port = startAgent(t, respondWith(gosnmp.Integer, 5))
+	check.Oid = []string{oid}
+	check.AtLeast = 10
+
+	result := check.Execute(context.Background())
+	require.Len(t, result.Failures, 1, result.Detail)
+	values := result.Failures[0]
+	assert.Equal(t, oid, values["oid"])
+	assert.Equal(t, "5", fmt.Sprint(values["value"]))
+	assert.Equal(t, int64(10), values["at_least"])
+	assert.NotContains(t, values, "at_most")
 }

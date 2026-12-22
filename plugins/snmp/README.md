@@ -23,6 +23,9 @@ Port and community are optional, defaulting to `161` and `public`.
 
 Only one of `at_least` and `at_most` needs to be specified, but both can be.
 
+A [custom message](../../README.md#custom-messages) can use `{oid}`, `{value}`, `{at_least}`
+and `{at_most}`.
+
 ### snmp.string
 
 ```goplum

@@ -61,6 +61,9 @@ period (in the example, 1 day 2 hour). Each check must have a unique heartbeat I
 > Also be aware that daylight savings time changes may cause a ±1h change depending
 > on your configured timezone(s).
 
+A [custom message](../../README.md#custom-messages) can use `{elapsed}`, the time since the
+last heartbeat (or since monitoring started, if there hasn't been one).
+
 You may wish to consider setting a custom `interval`, `good_threshold` and
 `failing_threshold` for this check. For a heartbeat that should be executed daily a
 recommended configuration is:

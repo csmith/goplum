@@ -53,6 +53,9 @@ family of a dual-stack site separately. The check fails if the host has no addre
 Redirects are followed over the same family. If a proxy is configured, only the connection to the
 proxy is limited.
 
+A [custom message](../../README.md#custom-messages) can use `{status}` if the check failed because of
+the status code, or `{expires}` (the time remaining) if it failed because of `certificate_validity`.
+
 ### http.healthcheck
 
 ```goplum

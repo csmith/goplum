@@ -352,9 +352,11 @@ func (q QueryCheck) evaluate(samples []sample) goplum.Result {
 	}
 
 	var bad []string
+	var failures []map[string]any
 	for i := range samples {
 		if problem, failed := q.problem(samples[i].value); failed {
 			bad = append(bad, formatSample(samples[i])+problem)
+			failures = append(failures, q.failure(samples[i]))
 		}
 	}
 
@@ -366,7 +368,26 @@ func (q QueryCheck) evaluate(samples []sample) goplum.Result {
 	if len(bad) > maxSeriesInDetail {
 		detail += fmt.Sprintf(" and %d more", len(bad)-maxSeriesInDetail)
 	}
-	return goplum.FailingResult("%d of %d series failed: %s", len(bad), len(samples), detail)
+
+	res := goplum.FailingResult("%d of %d series failed: %s", len(bad), len(samples), detail)
+	res.Failures = failures
+	return res
+}
+
+func (q QueryCheck) failure(s sample) map[string]any {
+	values := make(map[string]any, len(s.labels)+3)
+	for k, v := range s.labels {
+		values[k] = v
+	}
+
+	values["value"] = s.value
+	if q.AtLeast != nil {
+		values["at_least"] = *q.AtLeast
+	}
+	if q.AtMost != nil {
+		values["at_most"] = *q.AtMost
+	}
+	return values
 }
 
 func (q QueryCheck) problem(value float64) (string, bool) {

@@ -637,3 +637,33 @@ func TestPlugin_DefaultNetworkIsValid(t *testing.T) {
 	health.Url = "https://example.com/"
 	require.NoError(t, health.Validate())
 }
+
+func TestGetCheck_Failures(t *testing.T) {
+	server := httptest.NewTLSServer(
+		http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/bad" {
+					w.WriteHeader(http.StatusBadGateway)
+				}
+			},
+		),
+	)
+	defer server.Close()
+
+	original := client
+	client = server.Client()
+	defer func() { client = original }()
+
+	check := Plugin{}.Check("get").(GetCheck)
+	check.Network = ""
+	check.Url = server.URL + "/bad"
+	result := check.Execute(context.Background())
+	assert.Equal(t, []map[string]any{{"status": http.StatusBadGateway}}, result.Failures, result.Detail)
+
+	check.Url = server.URL
+	check.CertificateValidity = 200 * 365 * 24 * time.Hour
+	result = check.Execute(context.Background())
+	require.Len(t, result.Failures, 1, result.Detail)
+	assert.IsType(t, time.Duration(0), result.Failures[0]["expires"])
+	assert.NotContains(t, result.Failures[0], "status")
+}
