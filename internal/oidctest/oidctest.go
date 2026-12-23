@@ -50,7 +50,9 @@ func NewIssuer(t *testing.T) *Issuer {
 	mux.HandleFunc(
 		"GET /.well-known/openid-configuration",
 		func(w http.ResponseWriter, _ *http.Request) {
-			_ = json.NewEncoder(w).Encode(
+			writeJSON(
+				t,
+				w,
 				map[string]any{
 					"issuer":                                i.URL,
 					"jwks_uri":                              i.URL + "/keys",
@@ -62,7 +64,9 @@ func NewIssuer(t *testing.T) *Issuer {
 	mux.HandleFunc(
 		"GET /keys",
 		func(w http.ResponseWriter, _ *http.Request) {
-			_ = json.NewEncoder(w).Encode(
+			writeJSON(
+				t,
+				w,
 				jose.JSONWebKeySet{
 					Keys: []jose.JSONWebKey{
 						{Key: key.Public(), KeyID: "test", Algorithm: "RS256", Use: "sig"},
@@ -75,6 +79,17 @@ func NewIssuer(t *testing.T) *Issuer {
 	i.Server = httptest.NewServer(mux)
 	t.Cleanup(i.Close)
 	return i
+}
+
+func writeJSON(t *testing.T, w http.ResponseWriter, value any) {
+	t.Helper()
+
+	b, err := json.Marshal(value)
+	if err != nil {
+		t.Errorf("unable to encode response: %v", err)
+		return
+	}
+	_, _ = w.Write(b)
 }
 
 // Token signs an access token from this issuer for the audience, valid for the next hour.
