@@ -311,3 +311,30 @@ func writeTestCertificate(t *testing.T, certPath, keyPath string, serial int64) 
 		os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600),
 	)
 }
+
+func TestGrpcServer_GetCheckSendsFactsWithTheirTypes(t *testing.T) {
+	p := NewPlum()
+	check := &ScheduledCheck{Name: "web"}
+	check.AddResult(&Result{
+		Facts: map[Fact]any{"int": int64(3), "float": float64(2), "string": "a"},
+	})
+	p.Checks["web"] = check
+
+	res, err := NewGrpcServer(p).GetCheck(t.Context(), &api.CheckName{Name: "web"})
+	require.NoError(t, err)
+
+	require.Len(t, res.GetHistory(), 1)
+	facts := make(map[string]any)
+	for _, fact := range res.GetHistory()[0].GetFacts() {
+		facts[fact.GetName()] = fact.GetValue()
+	}
+	assert.Equal(
+		t,
+		map[string]any{
+			"int":    &api.Fact_Int{Int: 3},
+			"float":  &api.Fact_Float{Float: 2},
+			"string": &api.Fact_Str{Str: "a"},
+		},
+		facts,
+	)
+}

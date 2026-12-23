@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Checks now report facts such as status codes, response times and metric values
+  to webhooks and the API
+
 ## 1.6.0 - 2026-12-11
 
 - The API's `Check` message now includes the check's settings, link and

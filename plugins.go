@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"math"
 	"net/url"
 	"reflect"
+	"strconv"
 	"time"
 	"unicode/utf8"
 )
@@ -104,7 +107,21 @@ type Result struct {
 	// Detail is an short, optional explanation of the current state.
 	Detail string `json:"detail,omitempty"`
 	// Facts provides details about the check and/or the remote service, such as the response time or version.
+	// Values should be an int64, float64, string or time.Duration, so that they're available from the API.
 	Facts map[Fact]any `json:"facts,omitempty"`
+}
+
+// MarshalJSON encodes the result, with any NaN or infinite facts as strings because JSON numbers can't hold them.
+func (r Result) MarshalJSON() ([]byte, error) {
+	type plain Result
+	res := plain(r)
+	res.Facts = maps.Clone(r.Facts)
+	for name, value := range res.Facts {
+		if f, ok := value.(float64); ok && (math.IsNaN(f) || math.IsInf(f, 0)) {
+			res.Facts[name] = strconv.FormatFloat(f, 'g', -1, 64)
+		}
+	}
+	return json.Marshal(res)
 }
 
 // GoodResult creates a new result indicating the service is in a good state.

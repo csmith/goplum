@@ -49,6 +49,7 @@ message Fact {
   oneof value {
     int64 int = 2;
     string str = 3;
+    double float = 4;
   }
 }
 

@@ -636,3 +636,85 @@ func TestPlugin_Validate(t *testing.T) {
 		)
 	}
 }
+
+func TestQueryCheck_Facts(t *testing.T) {
+	tests := map[string]struct {
+		body   string
+		status int
+		state  goplum.CheckState
+		facts  map[goplum.Fact]any
+	}{
+		"passing sample": {
+			body: `{"status":"success","data":{"resultType":"vector","result":[
+				{"metric":{"__name__":"up","job":"node"},"value":[1,"2"]}]}}`,
+			status: http.StatusOK,
+			state:  goplum.StateGood,
+			facts: map[goplum.Fact]any{
+				StatusCode:               int64(200),
+				Series:                   int64(1),
+				FailingSeries:            int64(0),
+				Value:                    float64(2),
+				LabelPrefix + "__name__": "up",
+				LabelPrefix + "job":      "node",
+			},
+		},
+		"failing scalar": {
+			body:   `{"status":"success","data":{"resultType":"scalar","result":[1,"0"]}}`,
+			status: http.StatusOK,
+			state:  goplum.StateFailing,
+			facts: map[goplum.Fact]any{
+				StatusCode:    int64(200),
+				Series:        int64(1),
+				FailingSeries: int64(1),
+				Value:         float64(0),
+			},
+		},
+		"several samples": {
+			body: `{"status":"success","data":{"resultType":"vector","result":[
+				{"metric":{"i":"1"},"value":[1,"1"]},{"metric":{"i":"2"},"value":[1,"0"]}]}}`,
+			status: http.StatusOK,
+			state:  goplum.StateFailing,
+			facts: map[goplum.Fact]any{
+				StatusCode:    int64(200),
+				Series:        int64(2),
+				FailingSeries: int64(1),
+			},
+		},
+		"no samples": {
+			body:   `{"status":"success","data":{"resultType":"vector","result":[]}}`,
+			status: http.StatusOK,
+			state:  goplum.StateFailing,
+			facts:  map[goplum.Fact]any{StatusCode: int64(200), Series: int64(0)},
+		},
+		"error": {
+			body:   "bad gateway",
+			status: http.StatusBadGateway,
+			state:  goplum.StateFailing,
+			facts:  map[goplum.Fact]any{StatusCode: int64(502)},
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				server := httptest.NewServer(
+					http.HandlerFunc(
+						func(w http.ResponseWriter, _ *http.Request) {
+							w.WriteHeader(tt.status)
+							_, _ = w.Write([]byte(tt.body))
+						},
+					),
+				)
+				defer server.Close()
+
+				result := execute(t, &Plugin{Url: server.URL})
+
+				assert.Equal(t, tt.state, result.State, result.Detail)
+				assert.IsType(t, time.Duration(0), result.Facts[goplum.ResponseTime])
+				delete(result.Facts, goplum.ResponseTime)
+				assert.Equal(t, tt.facts, result.Facts)
+			},
+		)
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"chameth.com/goplum"
 	"chameth.com/goplum/internal"
@@ -212,6 +213,24 @@ func (c *tokenCache) Token(ctx context.Context) (string, error) {
 	return c.token.AccessToken, nil
 }
 
+const (
+	// StatusCode is the HTTP status code of the API's response, as an int64.
+	StatusCode goplum.Fact = "chameth.com/goplum/plugins/prometheus#status_code"
+
+	// Series is the number of series the query returned, as an int64.
+	Series goplum.Fact = "chameth.com/goplum/plugins/prometheus#series"
+
+	// FailingSeries is the number of series that had an unacceptable value, as an int64.
+	FailingSeries goplum.Fact = "chameth.com/goplum/plugins/prometheus#failing_series"
+
+	// Value is the value of the series, as a float64. It's only present if the query returned a single series.
+	Value goplum.Fact = "chameth.com/goplum/plugins/prometheus#value"
+
+	// LabelPrefix is followed by the name of a label to give the fact holding its value, as a string. Labels are only
+	// present if the query returned a single series.
+	LabelPrefix goplum.Fact = "chameth.com/goplum/plugins/prometheus#label."
+)
+
 type QueryCheck struct {
 	Query   string
 	AtLeast *float64 `config:"at_least"`
@@ -221,6 +240,23 @@ type QueryCheck struct {
 }
 
 func (q QueryCheck) Execute(ctx context.Context) goplum.Result {
+	facts := make(map[goplum.Fact]any)
+	result := q.execute(ctx, facts)
+	result.Facts = facts
+	return result
+}
+
+func (q QueryCheck) Validate() error {
+	if len(q.Query) == 0 {
+		return errors.New("missing required argument: query")
+	}
+	if q.AtLeast != nil && q.AtMost != nil && *q.AtLeast > *q.AtMost {
+		return errors.New("at_least must not be greater than at_most")
+	}
+	return nil
+}
+
+func (q QueryCheck) execute(ctx context.Context, facts map[goplum.Fact]any) goplum.Result {
 	endpoint, err := url.JoinPath(q.plugin.Url, "api/v1/query")
 	if err != nil {
 		return goplum.FailingResult("Invalid url")
@@ -248,11 +284,14 @@ func (q QueryCheck) Execute(ctx context.Context) goplum.Result {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
+	start := time.Now()
 	res, err := q.plugin.client.Do(req)
 	if err != nil {
 		return goplum.FailingResult("Error making request: %v", internal.WithoutURL(err))
 	}
 	defer func() { _ = res.Body.Close() }()
+	facts[goplum.ResponseTime] = time.Since(start)
+	facts[StatusCode] = int64(res.StatusCode)
 
 	type response struct {
 		Status    string `json:"status"`
@@ -287,17 +326,7 @@ func (q QueryCheck) Execute(ctx context.Context) goplum.Result {
 		return goplum.FailingResult("%v", err)
 	}
 
-	return q.evaluate(results)
-}
-
-func (q QueryCheck) Validate() error {
-	if len(q.Query) == 0 {
-		return errors.New("missing required argument: query")
-	}
-	if q.AtLeast != nil && q.AtMost != nil && *q.AtLeast > *q.AtMost {
-		return errors.New("at_least must not be greater than at_most")
-	}
-	return nil
+	return q.evaluate(results, facts)
 }
 
 type sample struct {
@@ -346,7 +375,15 @@ func parseResults(resultType string, raw json.RawMessage) ([]sample, error) {
 	return samples, nil
 }
 
-func (q QueryCheck) evaluate(samples []sample) goplum.Result {
+func (q QueryCheck) evaluate(samples []sample, facts map[goplum.Fact]any) goplum.Result {
+	facts[Series] = int64(len(samples))
+	if len(samples) == 1 {
+		facts[Value] = samples[0].value
+		for name, value := range samples[0].labels {
+			facts[LabelPrefix+goplum.Fact(name)] = value
+		}
+	}
+
 	if len(samples) == 0 {
 		return goplum.FailingResult("Query returned no results")
 	}
@@ -358,6 +395,7 @@ func (q QueryCheck) evaluate(samples []sample) goplum.Result {
 		}
 	}
 
+	facts[FailingSeries] = int64(len(bad))
 	if len(bad) == 0 {
 		return goplum.GoodResult()
 	}

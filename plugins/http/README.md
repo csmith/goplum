@@ -108,6 +108,10 @@ The payload includes the check's configuration. Values that may contain secrets,
 are replaced with `"[redacted]"`. Passwords embedded in URLs (`https://user:pass@host/`) are
 replaced with `xxxxx`.
 
+The `facts` in the payload are named observations made by the check, and vary depending on its type
+and how far it got. Durations are in nanoseconds. Numbers that JSON can't represent are sent as the
+strings `"NaN"`, `"+Inf"` and `"-Inf"`.
+
 ```json
 {
   "text": "Check 'example' is now failing (Bad status code: 503), was good.",
@@ -131,7 +135,9 @@ replaced with `xxxxx`.
     "time": "2020-09-17T17:55:02.224973486+01:00",
     "detail": "Bad status code: 503",
     "facts": {
-      "chameth.com/goplum#check_time": 212264
+      "chameth.com/goplum#check_time": 212264,
+      "chameth.com/goplum#response_time": 198310,
+      "chameth.com/goplum/plugins/http#status_code": 503
     }
   },
   "previous_state": "good",

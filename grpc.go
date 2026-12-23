@@ -394,6 +394,8 @@ func (s *GrpcServer) convertFactValue(i any) api.FactValue {
 		return &api.Fact_Int{Int: v}
 	case time.Duration:
 		return &api.Fact_Int{Int: int64(v)}
+	case float64:
+		return &api.Fact_Float{Float: v}
 	case string:
 		return &api.Fact_Str{Str: v}
 	default:

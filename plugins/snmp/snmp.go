@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"chameth.com/goplum"
 	"github.com/gosnmp/gosnmp"
@@ -65,7 +66,12 @@ func (b BaseCheck) Validate() error {
 	return nil
 }
 
-func (b BaseCheck) retrieve(ctx context.Context) (*gosnmp.SnmpPacket, error) {
+// Value is the value of the OID: a string for strings, an int64 for numbers, or a float64 for numbers too big for an
+// int64. If the check has several OIDs there's a fact for each, with its OID appended (e.g. "value.1.3.6.1.2.1.1.3.0").
+// It's absent if the agent didn't return a value, or returned binary data.
+const Value goplum.Fact = "chameth.com/goplum/plugins/snmp#value"
+
+func (b BaseCheck) retrieve(ctx context.Context, facts map[goplum.Fact]any) (*gosnmp.SnmpPacket, error) {
 	client := &gosnmp.GoSNMP{
 		Context:            ctx,
 		Target:             b.Agent,
@@ -84,7 +90,39 @@ func (b BaseCheck) retrieve(ctx context.Context) (*gosnmp.SnmpPacket, error) {
 	}
 	defer client.Conn.Close()
 
-	return client.Get(b.Oid)
+	start := time.Now()
+	packet, err := client.Get(b.Oid)
+	if err != nil {
+		return nil, err
+	}
+
+	facts[goplum.ResponseTime] = time.Since(start)
+	for _, variable := range packet.Variables {
+		if value, ok := factValue(variable); ok {
+			name := Value
+			if len(b.Oid) > 1 {
+				name += goplum.Fact("." + strings.TrimPrefix(variable.Name, "."))
+			}
+			facts[name] = value
+		}
+	}
+	return packet, nil
+}
+
+func factValue(variable gosnmp.SnmpPDU) (any, bool) {
+	if value, ok := octetString(variable); ok {
+		return value, utf8.ValidString(value)
+	}
+	if !isNumeric(variable.Type) {
+		return nil, false
+	}
+
+	value := gosnmp.ToBigInt(variable.Value)
+	if value.IsInt64() {
+		return value.Int64(), true
+	}
+	f, _ := new(big.Float).SetInt(value).Float64()
+	return f, true
 }
 
 type StringCheck struct {
@@ -94,7 +132,14 @@ type StringCheck struct {
 }
 
 func (s StringCheck) Execute(ctx context.Context) goplum.Result {
-	packet, err := s.BaseCheck.retrieve(ctx)
+	facts := make(map[goplum.Fact]any)
+	result := s.execute(ctx, facts)
+	result.Facts = facts
+	return result
+}
+
+func (s StringCheck) execute(ctx context.Context, facts map[goplum.Fact]any) goplum.Result {
+	packet, err := s.BaseCheck.retrieve(ctx, facts)
 	if err != nil {
 		return goplum.FailingResult("SNMP failed: %v", err)
 	}
@@ -139,7 +184,14 @@ type IntCheck struct {
 }
 
 func (c IntCheck) Execute(ctx context.Context) goplum.Result {
-	packet, err := c.BaseCheck.retrieve(ctx)
+	facts := make(map[goplum.Fact]any)
+	result := c.execute(ctx, facts)
+	result.Facts = facts
+	return result
+}
+
+func (c IntCheck) execute(ctx context.Context, facts map[goplum.Fact]any) goplum.Result {
+	packet, err := c.BaseCheck.retrieve(ctx, facts)
 	if err != nil {
 		return goplum.FailingResult("SNMP failed: %v", err)
 	}

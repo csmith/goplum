@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"chameth.com/goplum"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -88,4 +90,42 @@ func TestPlugin_Start_failsIfPortIsInUse(t *testing.T) {
 	p := &Plugin{Port: l.Addr().(*net.TCPAddr).Port}
 	_, err = p.Start(t.Context())
 	assert.Error(t, err)
+}
+
+func TestReceivedCheck_Execute_reportsMonitoringTimeUntilFirstHeartbeat(t *testing.T) {
+	synctest.Test(
+		t,
+		func(t *testing.T) {
+			check := newReceivedCheck(&Plugin{}, "0123456789abcdef0123456789abcdef")
+
+			time.Sleep(30 * time.Second)
+			result := check.Execute(t.Context())
+			assert.Equal(t, goplum.StateIndeterminate, result.State)
+			assert.Equal(t, map[goplum.Fact]any{MonitoringTime: 30 * time.Second}, result.Facts)
+
+			time.Sleep(time.Minute)
+			result = check.Execute(t.Context())
+			assert.Equal(t, goplum.StateFailing, result.State)
+			assert.Equal(t, map[goplum.Fact]any{MonitoringTime: 90 * time.Second}, result.Facts)
+		},
+	)
+}
+
+func TestReceivedCheck_Execute_reportsAge(t *testing.T) {
+	synctest.Test(
+		t,
+		func(t *testing.T) {
+			check := newReceivedCheck(&Plugin{}, "0123456789abcdef0123456789abcdef")
+			check.received = time.Now()
+			time.Sleep(30 * time.Second)
+			result := check.Execute(t.Context())
+			assert.Equal(t, goplum.StateGood, result.State)
+			assert.Equal(t, map[goplum.Fact]any{Age: 30 * time.Second}, result.Facts)
+
+			time.Sleep(time.Minute)
+			result = check.Execute(t.Context())
+			assert.Equal(t, goplum.StateFailing, result.State)
+			assert.Equal(t, map[goplum.Fact]any{Age: 90 * time.Second}, result.Facts)
+		},
+	)
 }

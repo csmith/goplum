@@ -100,6 +100,14 @@ func (r *receiver) ServeHTTP(writer http.ResponseWriter, request *http.Request) 
 	writer.WriteHeader(http.StatusNotFound)
 }
 
+const (
+	// Age is the time.Duration since the last heartbeat. It's absent if no heartbeat has been received.
+	Age goplum.Fact = "chameth.com/goplum/plugins/heartbeat#age"
+
+	// MonitoringTime is the time.Duration since monitoring started. It's only present if no heartbeat has been received.
+	MonitoringTime goplum.Fact = "chameth.com/goplum/plugins/heartbeat#monitoring_time"
+)
+
 type ReceivedCheck struct {
 	ID     string `config:"id" redact:"true"`
 	Within time.Duration
@@ -118,16 +126,22 @@ func (g *ReceivedCheck) Execute(_ context.Context) goplum.Result {
 
 	if received.IsZero() {
 		// We've not received a heartbeat since we started
-		if delta := time.Since(created); delta > g.Within {
-			return goplum.FailingResult("No heartbeat received in %s", delta)
+		delta := time.Since(created)
+		result := goplum.IndeterminateResult("No heartbeat received since monitoring started at %s", created)
+		if delta > g.Within {
+			result = goplum.FailingResult("No heartbeat received in %s", delta)
 		}
-		return goplum.IndeterminateResult("No heartbeat received since monitoring started at %s", created)
+		result.Facts = map[goplum.Fact]any{MonitoringTime: delta}
+		return result
 	}
 
-	if delta := time.Since(received); delta > g.Within {
-		return goplum.FailingResult("No heartbeat received in %s", delta)
+	delta := time.Since(received)
+	result := goplum.GoodResult()
+	if delta > g.Within {
+		result = goplum.FailingResult("No heartbeat received in %s", delta)
 	}
-	return goplum.GoodResult()
+	result.Facts = map[goplum.Fact]any{Age: delta}
+	return result
 }
 
 var idRegex = regexp.MustCompile("^[0-9a-f]{32}$")

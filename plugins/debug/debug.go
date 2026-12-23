@@ -28,17 +28,21 @@ func (p Plugin) Check(kind string) goplum.Check {
 	}
 }
 
+// Value is the random number that was generated, as a float64.
+const Value goplum.Fact = "chameth.com/goplum/plugins/debug#value"
+
 type RandomCheck struct {
 	PercentGood float64 `config:"percent_good"`
 }
 
 func (t RandomCheck) Execute(_ context.Context) goplum.Result {
 	r := rand.Float64()
-	if r <= t.PercentGood {
-		return goplum.GoodResult()
-	} else {
-		return goplum.FailingResult("Random value %f greater than percent_good %f", r, t.PercentGood)
+	result := goplum.GoodResult()
+	if r > t.PercentGood {
+		result = goplum.FailingResult("Random value %f greater than percent_good %f", r, t.PercentGood)
 	}
+	result.Facts = map[goplum.Fact]any{Value: r}
+	return result
 }
 
 type SysOutAlert struct {

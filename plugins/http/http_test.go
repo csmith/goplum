@@ -5,6 +5,8 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -636,4 +638,65 @@ func TestPlugin_DefaultNetworkIsValid(t *testing.T) {
 	health := Plugin{}.Check("healthcheck").(HealthCheck)
 	health.Url = "https://example.com/"
 	require.NoError(t, health.Validate())
+}
+
+func TestGetCheck_ReportsResponseFactsOnSuccessAndFailure(t *testing.T) {
+	for status, state := range map[int]goplum.CheckState{
+		http.StatusOK:                 goplum.StateGood,
+		http.StatusServiceUnavailable: goplum.StateFailing,
+	} {
+		t.Run(
+			http.StatusText(status),
+			func(t *testing.T) {
+				server := httptest.NewServer(
+					http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }),
+				)
+				defer server.Close()
+
+				result := GetCheck{Url: server.URL, MinStatusCode: 200, MaxStatusCode: 399}.Execute(t.Context())
+
+				assert.Equal(t, state, result.State, result.Detail)
+				assert.IsType(t, time.Duration(0), result.Facts[goplum.ResponseTime])
+				assert.Equal(t, int64(status), result.Facts[StatusCode])
+				assert.NotContains(t, result.Facts, CertificateValidity)
+			},
+		)
+	}
+}
+
+func TestGetCheck_ReportsOnlyCertificateWhenUntrusted(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.NotFoundHandler())
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	server.StartTLS()
+	defer server.Close()
+
+	result := GetCheck{Url: server.URL, MinStatusCode: 200, MaxStatusCode: 399}.Execute(t.Context())
+
+	assert.Equal(t, goplum.StateFailing, result.State)
+	require.Len(t, result.Facts, 1)
+	require.IsType(t, time.Duration(0), result.Facts[CertificateValidity])
+	assert.Positive(t, result.Facts[CertificateValidity])
+}
+
+func TestHealthCheck_ReportsStatus(t *testing.T) {
+	for body, want := range map[string]any{
+		`{"status":"warn"}`:    "warn",
+		`{"status":"unknown"}`: "unknown",
+		`not json`:             nil,
+	} {
+		t.Run(
+			body,
+			func(t *testing.T) {
+				server := httptest.NewServer(
+					http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }),
+				)
+				defer server.Close()
+
+				result := HealthCheck{Url: server.URL}.Execute(t.Context())
+
+				assert.Equal(t, int64(http.StatusOK), result.Facts[StatusCode])
+				assert.Equal(t, want, result.Facts[Status])
+			},
+		)
+	}
 }

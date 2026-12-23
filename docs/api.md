@@ -133,6 +133,11 @@ Provides a stream of check results as they are received. This includes all check
 whether they result in the status of a service changing or not (i.e., this is
 a much finer granularity than alerts).
 
+Each result includes `facts`: named observations made by the check, such as
+`chameth.com/goplum/plugins/http#status_code`, so clients don't need to parse
+`detail`. They're reported whether the check passes or fails, but any that couldn't
+be measured are left out. Durations are integers, in nanoseconds.
+
 ### GetChecks(Empty): CheckList
 
 Returns a list of all checks known to GoPlum, their current states, and their

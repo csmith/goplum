@@ -1,11 +1,14 @@
 package goplum
 
 import (
+	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type RedactCredentials struct {
@@ -167,4 +170,31 @@ func TestAlertDetails_TextWithLink(t *testing.T) {
 			},
 		)
 	}
+}
+
+func TestResult_MarshalsNonFiniteFactsAsStrings(t *testing.T) {
+	result := Result{
+		Facts: map[Fact]any{
+			"nan":      math.NaN(),
+			"inf":      math.Inf(1),
+			"float":    1.5,
+			"duration": time.Second,
+		},
+	}
+
+	b, err := json.Marshal(AlertDetails{LastResult: &result})
+	require.NoError(t, err)
+
+	var decoded struct {
+		LastResult struct {
+			Facts map[string]any `json:"facts"`
+		} `json:"last_result"`
+	}
+	require.NoError(t, json.Unmarshal(b, &decoded))
+	assert.Equal(
+		t,
+		map[string]any{"nan": "NaN", "inf": "+Inf", "float": 1.5, "duration": 1e9},
+		decoded.LastResult.Facts,
+	)
+	assert.IsType(t, float64(0), result.Facts["nan"], "marshalling shouldn't modify the result")
 }

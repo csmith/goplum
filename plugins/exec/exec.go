@@ -23,6 +23,10 @@ func (p Plugin) Check(kind string) goplum.Check {
 	}
 }
 
+// ExitCode is the status the command exited with, as an int64. It's absent if the command didn't start, or was killed
+// by a signal.
+const ExitCode goplum.Fact = "chameth.com/goplum/plugins/exec#exit_code"
+
 type CommandCheck struct {
 	Name      string
 	Arguments []string `redact:"true"`
@@ -30,10 +34,16 @@ type CommandCheck struct {
 
 func (c CommandCheck) Execute(ctx context.Context) goplum.Result {
 	cmd := exec.CommandContext(ctx, c.Name, c.Arguments...)
-	if err := cmd.Run(); err != nil {
-		return goplum.FailingResult("command failed: %v", err)
+	err := cmd.Run()
+
+	result := goplum.GoodResult()
+	if err != nil {
+		result = goplum.FailingResult("command failed: %v", err)
 	}
-	return goplum.GoodResult()
+	if cmd.ProcessState != nil && cmd.ProcessState.Exited() {
+		result.Facts = map[goplum.Fact]any{ExitCode: int64(cmd.ProcessState.ExitCode())}
+	}
+	return result
 }
 
 func (c CommandCheck) Validate() error {

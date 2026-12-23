@@ -178,3 +178,61 @@ func openFds(t *testing.T) int {
 	require.NoError(t, err)
 	return len(entries)
 }
+
+func TestChecks_ReportValues(t *testing.T) {
+	tests := map[string]struct {
+		berType gosnmp.Asn1BER
+		value   any
+		want    any
+	}{
+		"integer":     {berType: gosnmp.Integer, value: 42, want: int64(42)},
+		"big counter": {berType: gosnmp.Counter64, value: uint64(1 << 63), want: float64(1 << 63)},
+		"string":      {berType: gosnmp.OctetString, value: "hello", want: "hello"},
+		"binary":      {berType: gosnmp.OctetString, value: "\xff\xfe"},
+		"missing":     {berType: gosnmp.NoSuchObject},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				base := BaseCheck{
+					Agent:     "127.0.0.1",
+					Port:      startAgent(t, respondWith(tt.berType, tt.value)),
+					Community: "public",
+					Oid:       []string{".1.3.6.1.2.1.1.3.0"},
+				}
+
+				for _, check := range []goplum.Check{
+					IntCheck{BaseCheck: base},
+					StringCheck{BaseCheck: base},
+				} {
+					facts := check.Execute(t.Context()).Facts
+					assert.IsType(t, time.Duration(0), facts[goplum.ResponseTime])
+					assert.Equal(t, tt.want, facts[Value])
+					if tt.want == nil {
+						assert.NotContains(t, facts, Value)
+					}
+				}
+			},
+		)
+	}
+}
+
+func TestIntCheck_ReportsEveryValueOnFailure(t *testing.T) {
+	check := IntCheck{
+		Agent:     "127.0.0.1",
+		Port:      startAgent(t, respondWith(gosnmp.Integer, 42)),
+		Community: "public",
+		Oid:       []string{".1.3.6.1.2.1.1.3.0", ".1.3.6.1.2.1.1.7.0"},
+		AtLeast:   100,
+		AtMost:    200,
+	}
+
+	result := check.Execute(t.Context())
+
+	assert.Equal(t, goplum.StateFailing, result.State)
+	assert.Equal(t, int64(42), result.Facts[Value+".1.3.6.1.2.1.1.3.0"])
+	assert.Equal(t, int64(42), result.Facts[Value+".1.3.6.1.2.1.1.7.0"])
+	assert.NotContains(t, result.Facts, Value)
+}

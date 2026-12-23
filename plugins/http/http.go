@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -96,6 +97,15 @@ type Credentials struct {
 	Password string `redact:"true"`
 }
 
+const (
+	// StatusCode is the HTTP status code of the response, as an int64.
+	StatusCode goplum.Fact = "chameth.com/goplum/plugins/http#status_code"
+
+	// CertificateValidity is the time.Duration until the server's TLS certificate expires, which is negative if it
+	// already has.
+	CertificateValidity goplum.Fact = "chameth.com/goplum/plugins/http#certificate_validity"
+)
+
 type BaseCheck struct {
 	Url     string `redact:"url"`
 	Auth    Credentials
@@ -117,6 +127,43 @@ func (b BaseCheck) client() *http.Client {
 	return client
 }
 
+func (b BaseCheck) request(ctx context.Context) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.Url, http.NoBody)
+	if err != nil {
+		return nil, internal.WithoutURL(err)
+	}
+
+	if len(b.Auth.Username) > 0 || len(b.Auth.Password) > 0 {
+		req.SetBasicAuth(b.Auth.Username, b.Auth.Password)
+	}
+	return req, nil
+}
+
+// do sends the request, recording facts about as much of the response as there was.
+func (b BaseCheck) do(req *http.Request, facts map[goplum.Fact]any) (*http.Response, error) {
+	start := time.Now()
+	r, err := b.client().Do(req)
+	elapsed := time.Since(start)
+
+	// There's a response as well as an error if there were too many redirects.
+	if r != nil {
+		facts[goplum.ResponseTime] = elapsed
+		facts[StatusCode] = int64(r.StatusCode)
+		if r.TLS != nil {
+			facts[CertificateValidity] = time.Until(r.TLS.PeerCertificates[0].NotAfter)
+		}
+	}
+
+	if err != nil {
+		certErr, ok := errors.AsType[*tls.CertificateVerificationError](err)
+		if ok && len(certErr.UnverifiedCertificates) > 0 {
+			facts[CertificateValidity] = time.Until(certErr.UnverifiedCertificates[0].NotAfter)
+		}
+		return nil, err
+	}
+	return r, nil
+}
+
 type GetCheck struct {
 	BaseCheck           `config:",squash"`
 	Content             string
@@ -127,16 +174,31 @@ type GetCheck struct {
 }
 
 func (g GetCheck) Execute(ctx context.Context) goplum.Result {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.Url, http.NoBody)
+	facts := make(map[goplum.Fact]any)
+	result := g.execute(ctx, facts)
+	result.Facts = facts
+	return result
+}
+
+func (g GetCheck) Validate() error {
+	if err := g.validate(); err != nil {
+		return err
+	}
+
+	if g.MinStatusCode < 100 || g.MinStatusCode > g.MaxStatusCode || g.MaxStatusCode > 599 {
+		return errors.New("invalid status codes: must satisfy 100 <= min_status_code <= max_status_code <= 599")
+	}
+
+	return nil
+}
+
+func (g GetCheck) execute(ctx context.Context, facts map[goplum.Fact]any) goplum.Result {
+	req, err := g.request(ctx)
 	if err != nil {
-		return goplum.FailingResult("Error building request: %v", internal.WithoutURL(err))
+		return goplum.FailingResult("Error building request: %v", err)
 	}
 
-	if len(g.Auth.Username) > 0 || len(g.Auth.Password) > 0 {
-		req.SetBasicAuth(g.Auth.Username, g.Auth.Password)
-	}
-
-	r, err := g.client().Do(req)
+	r, err := g.do(req, facts)
 	if err != nil {
 		return goplum.FailingResult("Error making request: %v", err)
 	}
@@ -177,17 +239,8 @@ func (g GetCheck) Execute(ctx context.Context) goplum.Result {
 	return goplum.GoodResult()
 }
 
-func (g GetCheck) Validate() error {
-	if err := g.validate(); err != nil {
-		return err
-	}
-
-	if g.MinStatusCode < 100 || g.MinStatusCode > g.MaxStatusCode || g.MaxStatusCode > 599 {
-		return errors.New("invalid status codes: must satisfy 100 <= min_status_code <= max_status_code <= 599")
-	}
-
-	return nil
-}
+// Status is the overall status given in a healthcheck response, as a string. It's absent if there wasn't one.
+const Status goplum.Fact = "chameth.com/goplum/plugins/http#status"
 
 type HealthCheck struct {
 	BaseCheck       `config:",squash"`
@@ -195,16 +248,23 @@ type HealthCheck struct {
 }
 
 func (h HealthCheck) Execute(ctx context.Context) goplum.Result {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.Url, http.NoBody)
+	facts := make(map[goplum.Fact]any)
+	result := h.execute(ctx, facts)
+	result.Facts = facts
+	return result
+}
+
+func (h HealthCheck) Validate() error {
+	return h.validate()
+}
+
+func (h HealthCheck) execute(ctx context.Context, facts map[goplum.Fact]any) goplum.Result {
+	req, err := h.request(ctx)
 	if err != nil {
-		return goplum.FailingResult("Error building request: %v", internal.WithoutURL(err))
+		return goplum.FailingResult("Error building request: %v", err)
 	}
 
-	if len(h.Auth.Username) > 0 || len(h.Auth.Password) > 0 {
-		req.SetBasicAuth(h.Auth.Username, h.Auth.Password)
-	}
-
-	r, err := h.client().Do(req)
+	r, err := h.do(req, facts)
 	if err != nil {
 		return goplum.FailingResult("Error making request: %v", err)
 	}
@@ -221,7 +281,11 @@ func (h HealthCheck) Execute(ctx context.Context) goplum.Result {
 	}
 
 	res := &healthResponse{}
-	if err := json.NewDecoder(r.Body).Decode(res); err != nil {
+	err = json.NewDecoder(r.Body).Decode(res)
+	if res.Status != "" {
+		facts[Status] = res.Status
+	}
+	if err != nil {
 		return goplum.FailingResult("Error decoding response (HTTP %s): %v", r.Status, err)
 	}
 
@@ -253,10 +317,6 @@ func (h HealthCheck) Execute(ctx context.Context) goplum.Result {
 	}
 
 	return goplum.Result{State: status, Detail: detail, Time: time.Now()}
-}
-
-func (h HealthCheck) Validate() error {
-	return h.validate()
 }
 
 func (h HealthCheck) convert(status string) goplum.CheckState {

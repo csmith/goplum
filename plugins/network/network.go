@@ -42,6 +42,15 @@ func (p Plugin) Check(kind string) goplum.Check {
 	}
 }
 
+const (
+	// Address is the IP address and port that was connected to, as a string. If the connection failed it's the address
+	// that was attempted, and is absent if the host couldn't be resolved.
+	Address goplum.Fact = "chameth.com/goplum/plugins/network#address"
+
+	// ConnectTime is the time.Duration taken to connect, including any DNS lookup. It's absent if the connection failed.
+	ConnectTime goplum.Fact = "chameth.com/goplum/plugins/network#connect_time"
+)
+
 type ConnectCheck struct {
 	Network string
 	Address string
@@ -49,12 +58,24 @@ type ConnectCheck struct {
 
 func (c ConnectCheck) Execute(ctx context.Context) goplum.Result {
 	d := net.Dialer{}
+	start := time.Now()
 	conn, err := d.DialContext(ctx, c.Network, c.Address)
+	elapsed := time.Since(start)
 	if err != nil {
-		return goplum.FailingResult("unable to connect to %s: %v", c.Address, err)
+		result := goplum.FailingResult("unable to connect to %s: %v", c.Address, err)
+		if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr.Addr != nil {
+			result.Facts = map[goplum.Fact]any{Address: opErr.Addr.String()}
+		}
+		return result
 	}
 	defer conn.Close()
-	return goplum.GoodResult()
+
+	result := goplum.GoodResult()
+	result.Facts = map[goplum.Fact]any{
+		Address:     conn.RemoteAddr().String(),
+		ConnectTime: elapsed,
+	}
+	return result
 }
 
 func (c ConnectCheck) Validate() error {
@@ -73,6 +94,19 @@ func (c ConnectCheck) Validate() error {
 
 	return nil
 }
+
+const (
+	// PortsScanned is the number of ports that were checked, as an int64. It's lower than the number configured if the
+	// scan didn't complete.
+	PortsScanned goplum.Fact = "chameth.com/goplum/plugins/network#ports_scanned"
+
+	// OpenPorts is a comma-separated string of the open ports that were found, including allowed ones. It's empty if all
+	// the ports scanned were closed, and absent if none were scanned.
+	OpenPorts goplum.Fact = "chameth.com/goplum/plugins/network#open_ports"
+
+	// UnexpectedPorts is like OpenPorts, but without the allowed ports.
+	UnexpectedPorts goplum.Fact = "chameth.com/goplum/plugins/network#unexpected_ports"
+)
 
 type PortScanCheck struct {
 	Network string
@@ -93,8 +127,9 @@ func (c PortScanCheck) Timeout() time.Duration {
 
 func (c PortScanCheck) Execute(ctx context.Context) goplum.Result {
 	var (
-		mu   sync.Mutex
-		open []int
+		mu      sync.Mutex
+		open    []int
+		scanned int64
 	)
 
 	queue := make(chan int)
@@ -103,11 +138,18 @@ func (c PortScanCheck) Execute(ctx context.Context) goplum.Result {
 		wg.Go(
 			func() {
 				for port := range queue {
-					if c.check(ctx, port) {
-						mu.Lock()
-						open = append(open, port)
-						mu.Unlock()
+					isOpen := c.check(ctx, port)
+					if !isOpen && ctx.Err() != nil {
+						// The connection may have failed because the scan was cancelled, not because the port is closed.
+						continue
 					}
+
+					mu.Lock()
+					scanned++
+					if isOpen {
+						open = append(open, port)
+					}
+					mu.Unlock()
 				}
 			},
 		)
@@ -132,13 +174,19 @@ enqueue:
 		}
 	}
 
+	result := goplum.GoodResult()
 	if len(failures) > 0 {
-		return goplum.FailingResult("Unexpected open ports: %v", failures)
+		result = goplum.FailingResult("Unexpected open ports: %v", failures)
+	} else if err := ctx.Err(); err != nil {
+		result = goplum.IndeterminateResult("Port scan did not complete: %v", err)
 	}
-	if err := ctx.Err(); err != nil {
-		return goplum.IndeterminateResult("Port scan did not complete: %v", err)
+
+	result.Facts = map[goplum.Fact]any{PortsScanned: scanned}
+	if scanned > 0 {
+		result.Facts[OpenPorts] = joinPorts(open)
+		result.Facts[UnexpectedPorts] = joinPorts(failures)
 	}
-	return goplum.GoodResult()
+	return result
 }
 
 func (c PortScanCheck) Validate() error {
@@ -185,4 +233,12 @@ func (c PortScanCheck) check(ctx context.Context, port int) bool {
 
 func (c PortScanCheck) allowed(port int) bool {
 	return slices.Contains(c.Allow, port)
+}
+
+func joinPorts(ports []int) string {
+	res := make([]string, len(ports))
+	for i, p := range ports {
+		res[i] = strconv.Itoa(p)
+	}
+	return strings.Join(res, ",")
 }

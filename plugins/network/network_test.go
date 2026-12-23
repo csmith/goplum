@@ -239,3 +239,39 @@ func TestPlugin_DefaultNetworkIsValid(t *testing.T) {
 	scan.Address = "127.0.0.1"
 	require.NoError(t, scan.Validate())
 }
+
+func TestConnectCheck_Facts(t *testing.T) {
+	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(listenRange(t, 1)))
+
+	result := ConnectCheck{Network: "tcp", Address: address}.Execute(t.Context())
+	assert.Equal(t, goplum.StateGood, result.State, result.Detail)
+	assert.Equal(t, address, result.Facts[Address])
+	assert.IsType(t, time.Duration(0), result.Facts[ConnectTime])
+
+	// Nothing can listen on port 0.
+	result = ConnectCheck{Network: "tcp", Address: "127.0.0.1:0"}.Execute(t.Context())
+	assert.Equal(t, goplum.StateFailing, result.State)
+	assert.Equal(t, map[goplum.Fact]any{Address: "127.0.0.1:0"}, result.Facts)
+}
+
+func TestPortScanCheck_Facts(t *testing.T) {
+	start := listenRange(t, 3)
+	check := portScan(start, start+2)
+	check.Allow = []int{start + 1}
+
+	result := executeWithGuard(t, t.Context(), check)
+	assert.Equal(
+		t,
+		map[goplum.Fact]any{
+			PortsScanned:    int64(3),
+			OpenPorts:       fmt.Sprintf("%d,%d,%d", start, start+1, start+2),
+			UnexpectedPorts: fmt.Sprintf("%d,%d", start, start+2),
+		},
+		result.Facts,
+	)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	result = executeWithGuard(t, ctx, check)
+	assert.Equal(t, map[goplum.Fact]any{PortsScanned: int64(0)}, result.Facts)
+}

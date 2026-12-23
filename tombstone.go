@@ -1,10 +1,12 @@
 package goplum
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -115,5 +117,109 @@ func (ts *TombStone) Restore(checks map[string]*ScheduledCheck) error {
 		}
 	}
 
+	return nil
+}
+
+type plainResult Result
+
+// storedResult is a Result whose facts keep their types when saved, which plain JSON values wouldn't.
+type storedResult struct {
+	plainResult
+	Facts map[Fact]storedFact `json:"facts,omitempty"`
+}
+
+func (h ResultHistory) MarshalJSON() ([]byte, error) {
+	var stored [len(h)]*storedResult
+	for i, r := range h {
+		if r == nil {
+			continue
+		}
+		stored[i] = &storedResult{plainResult: plainResult(*r), Facts: make(map[Fact]storedFact, len(r.Facts))}
+		for name, value := range r.Facts {
+			stored[i].Facts[name] = storedFact{value}
+		}
+	}
+	return json.Marshal(stored)
+}
+
+func (h *ResultHistory) UnmarshalJSON(b []byte) error {
+	var stored [len(h)]*storedResult
+	if err := json.Unmarshal(b, &stored); err != nil {
+		return err
+	}
+
+	*h = ResultHistory{}
+	for i, s := range stored {
+		if s == nil {
+			continue
+		}
+		r := Result(s.plainResult)
+		if len(s.Facts) > 0 {
+			r.Facts = make(map[Fact]any, len(s.Facts))
+			for name, fact := range s.Facts {
+				r.Facts[name] = fact.value
+			}
+		}
+		h[i] = &r
+	}
+	return nil
+}
+
+type storedFact struct {
+	value any
+}
+
+type typedFact struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+func (f storedFact) MarshalJSON() ([]byte, error) {
+	switch v := f.value.(type) {
+	case int64:
+		return json.Marshal(typedFact{Type: "int", Value: strconv.FormatInt(v, 10)})
+	case float64:
+		return json.Marshal(typedFact{Type: "float", Value: strconv.FormatFloat(v, 'g', -1, 64)})
+	case time.Duration:
+		return json.Marshal(typedFact{Type: "duration", Value: strconv.FormatInt(int64(v), 10)})
+	default:
+		return json.Marshal(v)
+	}
+}
+
+func (f *storedFact) UnmarshalJSON(b []byte) error {
+	var typed typedFact
+	if err := json.Unmarshal(b, &typed); err == nil {
+		switch typed.Type {
+		case "int":
+			v, err := strconv.ParseInt(typed.Value, 10, 64)
+			f.value = v
+			return err
+		case "float":
+			v, err := strconv.ParseFloat(typed.Value, 64)
+			f.value = v
+			return err
+		case "duration":
+			v, err := strconv.ParseInt(typed.Value, 10, 64)
+			f.value = time.Duration(v)
+			return err
+		}
+	}
+
+	// State saved by older versions has untyped numbers.
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	decoder.UseNumber()
+	if err := decoder.Decode(&f.value); err != nil {
+		return err
+	}
+	if n, ok := f.value.(json.Number); ok {
+		if i, err := n.Int64(); err == nil {
+			f.value = i
+			return nil
+		}
+		v, err := n.Float64()
+		f.value = v
+		return err
+	}
 	return nil
 }
