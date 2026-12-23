@@ -240,3 +240,22 @@ func TestSendAlert_OmitsLinkLineWithoutLink(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(body), "Link:")
 }
+
+func TestSendAlert_IncludesWholeMessageAndDetailInBody(t *testing.T) {
+	text := strings.Repeat("long message ", 50) + "end"
+
+	message := sendAndParse(
+		t,
+		goplum.AlertDetails{
+			Text:       text,
+			Message:    text,
+			LastResult: &goplum.Result{Detail: "original detail"},
+		},
+	)
+
+	assert.Len(t, []rune(message.Header.Get("Subject")), 200)
+	body, err := io.ReadAll(message.Body)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "\r\nCheck message: "+text+"\r\n")
+	assert.Contains(t, string(body), "\r\nCheck detail: original detail\r\n")
+}

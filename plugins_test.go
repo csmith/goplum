@@ -1,6 +1,7 @@
 package goplum
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"strings"
@@ -30,6 +31,10 @@ type redactCheck struct {
 	Plain      []string
 
 	state string
+}
+
+func (redactCheck) Execute(context.Context) Result {
+	return GoodResult()
 }
 
 func TestRedact_ReplacesTaggedFields(t *testing.T) {
@@ -197,4 +202,106 @@ func TestResult_MarshalsNonFiniteFactsAsStrings(t *testing.T) {
 		decoded.LastResult.Facts,
 	)
 	assert.IsType(t, float64(0), result.Facts["nan"], "marshalling shouldn't modify the result")
+}
+
+func TestExpandMessage(t *testing.T) {
+	facts := map[Fact]any{
+		ResponseTime:                      1234567 * time.Microsecond,
+		"example.com/plugin#token":        "from fact",
+		"example.com/plugin#value":        94.51234,
+		"example.com/plugin#label.host":   "db{value}",
+		"example.com/plugin#value.1.3.6":  int64(42),
+		"example.com/plugin#not_a_number": math.NaN(),
+	}
+
+	check := &ScheduledCheck{
+		Name: "{type}",
+		Type: "test.check",
+		Config: &CheckSettings{
+			FailingThreshold: 3,
+			Groups:           []string{"a", "b"},
+		},
+		Check: redactCheck{
+			RedactBase: RedactBase{
+				Auth: RedactCredentials{Username: "user"},
+			},
+			Token: "secret",
+		},
+	}
+
+	tests := map[string]struct {
+		message  string
+		expected string
+	}{
+		"unset":                        {"", ""},
+		"no placeholders":              {"it broke", "it broke"},
+		"several facts":                {"{value.1.3.6} in {response_time}, {value}", "42 in 1.23s, 94.51"},
+		"values aren't expanded again": {"{label.host}", "db{value}"},
+		"not a number":                 {"{not_a_number}", "NaN"},
+		"other braces":                 {"{} {a b} { }", "{} {a b} { }"},
+		"check details":                {"{name} ({type}): {detail}", "{type} (test.check): broken"},
+		"check settings":               {"{setting.failing_threshold} {setting.groups}", "3 a, b"},
+		"nested setting":               {"{setting.auth.username}", "user"},
+		"secret setting":               {"{setting.token}", "[redacted]"},
+		"fact named like a setting":    {"{token}", "from fact"},
+		"unknown setting":              {"{setting.other}", ""},
+		"missing fact":                 {"{value} from {label.instance}", ""},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				message, _ := expandMessage(tt.message, messageValues(check, &Result{Detail: "broken", Facts: facts}))
+				assert.Equal(t, tt.expected, message)
+			},
+		)
+	}
+}
+
+func TestFormatValue(t *testing.T) {
+	tests := map[string]struct {
+		value    any
+		expected string
+	}{
+		"whole float":      {float64(100), "100"},
+		"fractional float": {-9.47486, "-9.47"},
+		"small float":      {0.0012345, "0.00123"},
+		"zero":             {float64(0), "0"},
+		"large float":      {1234567.0, "1234567"},
+		"huge float":       {1e300, "1e+300"},
+		"infinity":         {math.Inf(-1), "-Inf"},
+		"hours":            {26*time.Hour + 1234*time.Millisecond, "26h0m1s"},
+		"milliseconds":     {12345678 * time.Nanosecond, "12.35ms"},
+		"negative":         {-90*time.Second - time.Millisecond, "-1m30s"},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				assert.Equal(t, tt.expected, formatValue(tt.value))
+			},
+		)
+	}
+}
+
+func TestExpandMessage_ReportsMissingValues(t *testing.T) {
+	message, missing := expandMessage("{name} broken: {detail} {typo}", map[string]any{"name": "c"})
+
+	assert.Empty(t, message)
+	assert.Equal(t, []string{"detail", "typo"}, missing)
+}
+
+func TestMessageValues_OmitsEmptyDetail(t *testing.T) {
+	values := messageValues(
+		&ScheduledCheck{
+			Name:   "c",
+			Config: &CheckSettings{},
+		},
+		&Result{},
+	)
+
+	assert.Equal(t, "c", values["name"])
+	assert.NotContains(t, values, "detail")
 }

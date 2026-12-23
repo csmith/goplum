@@ -113,13 +113,22 @@ func (s SendAlert) body(details goplum.AlertDetails) string {
 		link = fmt.Sprintf("Link: %s\r\n\r\n", details.Link)
 	}
 
+	message, detail := details.LastResult.Detail, ""
+	if details.Message != "" {
+		message = details.Message
+		if details.LastResult.Detail != "" {
+			detail = fmt.Sprintf("Check detail: %s\r\n\r\n", details.LastResult.Detail)
+		}
+	}
+
 	return fmt.Sprintf(
-		"Check '%s' (type %s) is now %s (was: %s).\r\n\r\nCheck message: %s\r\n\r\n%sCheck config:\r\n%s\r\n",
+		"Check '%s' (type %s) is now %s (was: %s).\r\n\r\nCheck message: %s\r\n\r\n%s%sCheck config:\r\n%s\r\n",
 		details.Name,
 		details.Type,
 		details.NewState,
 		details.PreviousState,
-		details.LastResult.Detail,
+		message,
+		detail,
 		link,
 		config.String(),
 	)

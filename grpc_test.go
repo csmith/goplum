@@ -115,6 +115,7 @@ func TestGrpcServer_GetChecksIncludesSettings(t *testing.T) {
 			GoodThreshold:    2,
 			FailingThreshold: 3,
 			Link:             "https://runbooks.example.com/{type}/{name}",
+			Message:          "took {response_time}",
 		},
 	}
 
@@ -132,6 +133,7 @@ func TestGrpcServer_GetChecksIncludesSettings(t *testing.T) {
 	assert.Equal(t, time.Hour, settings.GetReminder().AsDuration())
 	assert.Equal(t, int32(2), settings.GetGoodThreshold())
 	assert.Equal(t, int32(3), settings.GetFailingThreshold())
+	assert.Equal(t, "took {response_time}", settings.GetMessage())
 }
 
 func TestGrpcServer_ResumeCheckSchedulesCheckWithoutWaiting(t *testing.T) {

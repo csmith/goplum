@@ -51,6 +51,47 @@ func DecodeSettings(src *map[string]any, targets ...any) error {
 	return nil
 }
 
+// FlattenSettings is the reverse of DecodeSettings: it returns the settings in a struct by the names used for them in
+// config files. Nested settings have dotted names, and unset pointers are left out.
+func FlattenSettings(src any) map[string]any {
+	res := make(map[string]any)
+	flattenSettings(res, "", reflect.ValueOf(src))
+	return res
+}
+
+func flattenSettings(dst map[string]any, prefix string, v reflect.Value) {
+	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
+		return
+	}
+
+	for field, value := range v.Fields() {
+		if !field.IsExported() {
+			continue
+		}
+
+		name, options, _ := strings.Cut(field.Tag.Get("config"), ",")
+		if name == "" {
+			name = strings.ToLower(field.Name)
+		}
+
+		for value.Kind() == reflect.Pointer && !value.IsNil() {
+			value = value.Elem()
+		}
+		switch {
+		case value.Kind() == reflect.Pointer:
+		case value.Kind() == reflect.Struct && options == "squash":
+			flattenSettings(dst, prefix, value)
+		case value.Kind() == reflect.Struct:
+			flattenSettings(dst, prefix+name+".", value)
+		default:
+			dst[prefix+name] = value.Interface()
+		}
+	}
+}
+
 // requireDurationUnits stops plain numbers being decoded into durations, where they'd be read as nanoseconds. Zero
 // is allowed, as it means the same in any unit.
 func requireDurationUnits(from, to reflect.Type, data any) (any, error) {

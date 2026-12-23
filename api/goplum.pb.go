@@ -287,8 +287,10 @@ type CheckSettings struct {
 	Reminder         *durationpb.Duration   `protobuf:"bytes,5,opt,name=reminder,proto3" json:"reminder,omitempty"`
 	GoodThreshold    int32                  `protobuf:"varint,6,opt,name=good_threshold,json=goodThreshold,proto3" json:"good_threshold,omitempty"`
 	FailingThreshold int32                  `protobuf:"varint,7,opt,name=failing_threshold,json=failingThreshold,proto3" json:"failing_threshold,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The template for the check's alert message, or empty if there isn't one.
+	Message       string `protobuf:"bytes,8,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CheckSettings) Reset() {
@@ -368,6 +370,13 @@ func (x *CheckSettings) GetFailingThreshold() int32 {
 		return x.FailingThreshold
 	}
 	return 0
+}
+
+func (x *CheckSettings) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
 }
 
 type Fact struct {
@@ -609,7 +618,7 @@ const file_goplum_proto_rawDesc = "" +
 	"\x06config\x18\b \x01(\v2\x17.google.protobuf.StructR\x06config\x12\x12\n" +
 	"\x04link\x18\t \x01(\tR\x04link\x12.\n" +
 	"\bsettings\x18\n" +
-	" \x01(\v2\x12.api.CheckSettingsR\bsettings\"\xb6\x02\n" +
+	" \x01(\v2\x12.api.CheckSettingsR\bsettings\"\xd0\x02\n" +
 	"\rCheckSettings\x12\x16\n" +
 	"\x06alerts\x18\x01 \x03(\tR\x06alerts\x12\x16\n" +
 	"\x06groups\x18\x02 \x03(\tR\x06groups\x125\n" +
@@ -617,7 +626,8 @@ const file_goplum_proto_rawDesc = "" +
 	"\atimeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x125\n" +
 	"\breminder\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\breminder\x12%\n" +
 	"\x0egood_threshold\x18\x06 \x01(\x05R\rgoodThreshold\x12+\n" +
-	"\x11failing_threshold\x18\a \x01(\x05R\x10failingThreshold\"c\n" +
+	"\x11failing_threshold\x18\a \x01(\x05R\x10failingThreshold\x12\x18\n" +
+	"\amessage\x18\b \x01(\tR\amessage\"c\n" +
 	"\x04Fact\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x03int\x18\x02 \x01(\x03H\x00R\x03int\x12\x12\n" +

@@ -42,3 +42,30 @@ func TestDecodeSettings_Durations(t *testing.T) {
 		)
 	}
 }
+
+func TestFlattenSettings(t *testing.T) {
+	type Base struct {
+		Url string
+	}
+	type settings struct {
+		Base    `config:",squash"`
+		AtLeast *float64 `config:"at_least"`
+		AtMost  *float64 `config:"at_most"`
+		Auth    struct {
+			Username string
+		}
+		hidden string
+	}
+
+	src := settings{
+		Url:     "a",
+		AtLeast: new(1.5),
+		hidden:  "b",
+	}
+	src.Auth.Username = "c"
+	expected := map[string]any{"url": "a", "at_least": 1.5, "auth.username": "c"}
+
+	assert.Equal(t, expected, FlattenSettings(src))
+	assert.Equal(t, expected, FlattenSettings(&src))
+	assert.Empty(t, FlattenSettings(nil))
+}

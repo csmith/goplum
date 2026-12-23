@@ -4,6 +4,8 @@
 
 - Checks now report facts such as status codes, response times and metric values
   to webhooks and the API
+- Add a `message` check setting to customise alert messages, which can include
+  those facts and the check's settings
 
 ## 1.6.0 - 2026-12-11
 

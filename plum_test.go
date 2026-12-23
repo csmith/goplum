@@ -1009,6 +1009,77 @@ func TestRaiseAlerts_RemindersCarryLink(t *testing.T) {
 	assert.Equal(t, "https://example.com/c", alert.details[1].Link)
 }
 
+func TestReadConfig_MessagePrecedence(t *testing.T) {
+	plum := loadConfig(
+		t,
+		"defaults {\n  message = \"defaults\"\n  alerts = [\"-\"]\n}\n\n"+
+			"group \"g\" {\n  defaults {\n    message = \"group\"\n  }\n}\n\n"+
+			"check debug.random \"plain\" {}\n"+
+			"check debug.random \"grouped\" {\n  groups = [\"g\"]\n}\n"+
+			"check debug.random \"own\" {\n  groups = [\"g\"]\n  message = \"check\"\n}\n"+
+			"check debug.random \"cleared\" {\n  message = \"\"\n}\n",
+	)
+
+	assert.Equal(t, "defaults", plum.Checks["plain"].Config.Message)
+	assert.Equal(t, "group", plum.Checks["grouped"].Config.Message)
+	assert.Equal(t, "check", plum.Checks["own"].Config.Message)
+	assert.Empty(t, plum.Checks["cleared"].Config.Message)
+}
+
+type resultCheck struct {
+	result goplum.Result
+}
+
+func (r *resultCheck) Execute(context.Context) goplum.Result {
+	return r.result
+}
+
+func TestRaiseAlerts_UsesMessage(t *testing.T) {
+	const lag, instance = "example.com/p#lag", "example.com/p#label.instance"
+
+	check := &resultCheck{}
+	scheduled := &goplum.ScheduledCheck{
+		Name:  "replication",
+		Check: check,
+		Config: &goplum.CheckSettings{
+			Alerts:           []string{"*"},
+			Timeout:          time.Minute,
+			GoodThreshold:    1,
+			FailingThreshold: 1,
+			Reminder:         time.Hour,
+			Message:          "{label.instance} is {lag} behind",
+		},
+	}
+	plum := goplum.NewPlum()
+	alert := &recordingAlert{}
+	plum.Alerts["test"] = alert
+	run := func(result goplum.Result, facts map[goplum.Fact]any) goplum.AlertDetails {
+		alert.details = nil
+		result.Facts = facts
+		check.result = result
+		plum.RunCheck(scheduled)
+		require.Len(t, alert.details, 1)
+		return alert.details[0]
+	}
+
+	details := run(goplum.FailingResult("too slow"), map[goplum.Fact]any{lag: 90 * time.Second, instance: "db2"})
+	assert.Equal(t, "Check 'replication' is now failing (db2 is 1m30s behind), was indeterminate.", details.Text)
+	assert.Equal(t, "db2 is 1m30s behind", details.Message)
+	assert.Equal(t, "too slow", details.LastResult.Detail)
+
+	scheduled.LastAlertTime = time.Now().Add(-2 * time.Hour)
+	details = run(goplum.FailingResult("too slow"), map[goplum.Fact]any{lag: 2 * time.Minute, instance: "db3"})
+	assert.Equal(t, "Check 'replication' is still failing (db3 is 2m0s behind).", details.Text)
+
+	scheduled.LastAlertTime = time.Now().Add(-2 * time.Hour)
+	details = run(goplum.FailingResult("timed out"), nil)
+	assert.Equal(t, "Check 'replication' is still failing (timed out).", details.Text)
+	assert.Empty(t, details.Message)
+
+	details = run(goplum.GoodResult(), map[goplum.Fact]any{lag: time.Second, instance: "db2"})
+	assert.Equal(t, "Check 'replication' is now good (db2 is 1s behind), was failing.", details.Text)
+}
+
 func TestWebhookAlert_SendsLinkInJson(t *testing.T) {
 	tests := map[string]struct {
 		setting  string

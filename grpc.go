@@ -310,6 +310,7 @@ func (s *GrpcServer) convertCheck(check *ScheduledCheck) *api.Check {
 			Reminder:         durationpb.New(c.Reminder),
 			GoodThreshold:    int32(c.GoodThreshold),
 			FailingThreshold: int32(c.FailingThreshold),
+			Message:          c.Message,
 		}
 	}
 

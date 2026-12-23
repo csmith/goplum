@@ -170,6 +170,9 @@ type AlertDetails struct {
 	IsReminder bool `json:"is_reminder"`
 	// Link is the URL configured for the check with its placeholders expanded, or empty if there isn't one.
 	Link string `json:"link,omitempty"`
+	// Message is the message configured for the check with its placeholders expanded. It's empty if there isn't one, or if
+	// any of the placeholders have no value, in which case Text has the result's detail instead.
+	Message string `json:"message,omitempty"`
 }
 
 // minTextWithLink is how much of the alert text must survive for a link to be worth including in a limited message.

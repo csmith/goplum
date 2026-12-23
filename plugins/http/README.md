@@ -112,6 +112,9 @@ The `facts` in the payload are named observations made by the check, and vary de
 and how far it got. Durations are in nanoseconds. Numbers that JSON can't represent are sent as the
 strings `"NaN"`, `"+Inf"` and `"-Inf"`.
 
+If the check has a [custom message](../../README.md#custom-messages), it's included as `message`.
+It's left out if any of the placeholders in the message don't have a value.
+
 ```json
 {
   "text": "Check 'example' is now failing (Bad status code: 503), was good.",

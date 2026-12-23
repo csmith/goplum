@@ -42,6 +42,8 @@ message CheckSettings {
   google.protobuf.Duration reminder = 5;
   int32 good_threshold = 6;
   int32 failing_threshold = 7;
+  // The template for the check's alert message, or empty if there isn't one.
+  string message = 8;
 }
 
 message Fact {

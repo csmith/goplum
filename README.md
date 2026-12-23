@@ -217,6 +217,7 @@ If they're not specified then Goplum's built-in defaults will be used.
 | `good_threshold` | The number of checks that must pass in a row before a recovery alert is raised (1 to 10). | `2` |
 | `reminder` | If set, a reminder alert will be sent periodically while a check remains in a failing state. A value of `0s` disables reminders. The actual interval between reminders will be rounded up to the next multiple of the check interval. | `0s` (disabled) |
 | `link` | A URL to send with alerts, such as a runbook or dashboard. `{name}` is replaced with the check's name (URL path-escaped) and `{type}` with its type, so one link can be shared by a group of checks. | None |
+| `message` | The message to send in alerts, in place of the check's own description of the problem. See [custom messages](#custom-messages). | None |
 
 For example, to change the `interval` and `timeout` for all checks:
 
@@ -236,6 +237,42 @@ check http.get "get" {
   alerts = ["Text Bob"]
 }
 ```
+
+### Custom messages
+
+The `message` setting replaces the check's description of the problem in alerts. It can
+include facts reported by the check, such as measurements, in braces:
+
+```goplum
+check prometheus.query "replication" {
+  query = "topk(1, pg_replication_lag_seconds)"
+  at_most = 30
+  message = "{label.instance} is {value} seconds behind, limit {setting.at_most}"
+}
+```
+
+If the check fails, the alert will read "Check 'replication' is now failing (db2 is 94.5
+seconds behind, limit 30), was good." The message is also used for reminders and recoveries.
+
+`topk` picks out the worst instance here, because a query's value and labels are only
+available when it returns a single series.
+
+If any of the placeholders don't have a value, the check's own description is used
+instead, and a warning is logged. For example, if the query above timed out there would be
+no `{value}`, so the alert would describe the timeout.
+
+The facts available depend on the type of check, such as `{status_code}` and
+`{response_time}` for `http.get`. They're named as in the [webhook payload](plugins/http/README.md#httpwebhook),
+without the part up to the `#`.
+
+Messages can also use:
+
+- `{name}` and `{type}`, the name and type of the check
+- `{detail}`, the check's own description. Passing checks don't usually have one, so
+  recovery alerts will leave out a message that uses it
+- `{setting.<name>}`, any of the check's settings, such as `{setting.at_most}` or
+  `{setting.interval}`. Nested settings have dots in their names, such as
+  `{setting.auth.username}`. Secrets are redacted
 
 ### Groups and Alert Storm Prevention
 

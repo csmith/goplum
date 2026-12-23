@@ -6,11 +6,14 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"maps"
+	"math"
 	"net/url"
 	"os"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +35,7 @@ type CheckSettings struct {
 	GoodThreshold    int `config:"good_threshold"`
 	FailingThreshold int `config:"failing_threshold"`
 	Link             string
+	Message          string
 }
 
 type Group struct {
@@ -95,6 +99,7 @@ func (c CheckSettings) Copy() CheckSettings {
 		GoodThreshold:    c.GoodThreshold,
 		FailingThreshold: c.FailingThreshold,
 		Link:             c.Link,
+		Message:          c.Message,
 	}
 }
 
@@ -785,6 +790,11 @@ func (p *Plum) logCheck(c *ScheduledCheck, result Result) {
 }
 
 func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState, newState CheckState, isReminder bool) {
+	message, missing := expandMessage(c.Config.Message, messageValues(c, lastResult))
+	if len(missing) > 0 {
+		slog.Warn("Not using check's message as it has placeholders with no value", "check", c.Name, "missing", missing)
+	}
+
 	details := AlertDetails{
 		Name:          c.Name,
 		Config:        redact(c.Check),
@@ -794,17 +804,17 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 		NewState:      newState,
 		IsReminder:    isReminder,
 		Link:          expandLink(c.Config.Link, c.Name, c.Type),
+		Message:       message,
 	}
 
-	hasDetail := len(details.LastResult.Detail) > 0
+	description := details.Message
+	if description == "" {
+		description = lastResult.Detail
+	}
+	hasDetail := len(description) > 0
 	switch {
 	case isReminder && hasDetail:
-		details.Text = fmt.Sprintf(
-			"Check '%s' is still %s (%s).",
-			details.Name,
-			details.NewState,
-			details.LastResult.Detail,
-		)
+		details.Text = fmt.Sprintf("Check '%s' is still %s (%s).", details.Name, details.NewState, description)
 	case isReminder:
 		details.Text = fmt.Sprintf("Check '%s' is still %s.", details.Name, details.NewState)
 	case hasDetail:
@@ -812,7 +822,7 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 			"Check '%s' is now %s (%s), was %s.",
 			details.Name,
 			details.NewState,
-			details.LastResult.Detail,
+			description,
 			details.PreviousState,
 		)
 	default:
@@ -844,6 +854,90 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 	c.mu.Lock()
 	c.LastAlertTime = time.Now()
 	c.mu.Unlock()
+}
+
+var placeholderRegex = regexp.MustCompile(`\{([^{}\s]+)}`)
+
+// expandMessage returns an empty string and the missing names if any of the placeholders have no value, so a partial
+// message is never sent.
+func expandMessage(message string, values map[string]any) (string, []string) {
+	var missing []string
+	res := placeholderRegex.ReplaceAllStringFunc(
+		message,
+		func(placeholder string) string {
+			name := placeholder[1 : len(placeholder)-1]
+			value, ok := values[name]
+			if !ok {
+				missing = append(missing, name)
+				return ""
+			}
+			return formatValue(value)
+		},
+	)
+	if len(missing) > 0 {
+		return "", missing
+	}
+	return res, nil
+}
+
+// messageValues gives facts without the package part of their names. Settings are prefixed, as some share a name with a
+// fact.
+func messageValues(c *ScheduledCheck, result *Result) map[string]any {
+	values := make(map[string]any)
+	for _, fact := range slices.Sorted(maps.Keys(result.Facts)) {
+		_, name, _ := strings.Cut(string(fact), "#")
+		values[name] = result.Facts[fact]
+	}
+
+	for _, settings := range []any{c.Config, redact(c.Check)} {
+		for name, value := range internal.FlattenSettings(settings) {
+			values["setting."+name] = value
+		}
+	}
+
+	values["name"] = c.Name
+	values["type"] = c.Type
+	if result.Detail != "" {
+		values["detail"] = result.Detail
+	}
+	return values
+}
+
+func formatValue(value any) string {
+	switch v := value.(type) {
+	case time.Duration:
+		return roundDuration(v).String()
+	case float64:
+		return formatFloat(v)
+	case []string:
+		return strings.Join(v, ", ")
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+func roundDuration(d time.Duration) time.Duration {
+	switch abs := d.Abs(); {
+	case abs >= time.Minute:
+		return d.Round(time.Second)
+	case abs >= time.Second:
+		return d.Round(10 * time.Millisecond)
+	case abs >= time.Millisecond:
+		return d.Round(10 * time.Microsecond)
+	default:
+		return d
+	}
+}
+
+func formatFloat(f float64) string {
+	switch abs := math.Abs(f); {
+	case abs < 1:
+		return strconv.FormatFloat(f, 'g', 3, 64)
+	case abs < 1e15:
+		return strings.TrimRight(strings.TrimRight(strconv.FormatFloat(f, 'f', 2, 64), "0"), ".")
+	default:
+		return strconv.FormatFloat(f, 'g', -1, 64)
+	}
 }
 
 // regexpForWildcards converts a set of names containing '*' characters as wildcards into a single regex that will
