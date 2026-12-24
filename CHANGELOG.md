@@ -6,6 +6,8 @@
   to webhooks and the API
 - Add a `message` check setting to customise alert messages, which can include
   those facts and the check's settings
+- Fix `prometheus.query` checks sometimes failing when the server closes an idle
+  connection
 
 ## 1.6.0 - 2026-12-11
 

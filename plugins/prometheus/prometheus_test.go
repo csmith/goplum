@@ -278,6 +278,66 @@ func TestQueryCheck_ConnectionError(t *testing.T) {
 	assert.NotContains(t, result.Detail, "secret")
 }
 
+func TestQueryCheck_RetriesClosedConnection(t *testing.T) {
+	tests := map[string]struct {
+		headers  []string
+		expected []string
+	}{
+		"no idempotency key": {},
+		"configured idempotency key": {
+			headers:  []string{"Idempotency-Key: key-1"},
+			expected: []string{"key-1"},
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				var requests []receivedRequest
+				server := httptest.NewServer(
+					http.HandlerFunc(
+						func(w http.ResponseWriter, r *http.Request) {
+							requests = append(
+								requests,
+								receivedRequest{query: r.PostFormValue("query"), headers: r.Header.Clone()},
+							)
+							if len(requests) == 2 {
+								conn, _, err := http.NewResponseController(w).Hijack()
+								if assert.NoError(t, err) {
+									_ = conn.Close()
+								}
+								return
+							}
+							_, _ = w.Write(
+								[]byte(`{"status":"success","data":{"resultType":"scalar","result":[1,"1"]}}`),
+							)
+						},
+					),
+				)
+				defer server.Close()
+
+				plugin := &Plugin{Url: server.URL, Headers: tt.headers}
+				require.NoError(t, plugin.Validate())
+				check := plugin.Check("query").(QueryCheck)
+				check.Query = "up"
+
+				// The first check leaves a connection in the pool, which the server closes when the second uses it.
+				for range 2 {
+					result := check.Execute(context.Background())
+					assert.Equal(t, goplum.StateGood, result.State, result.Detail)
+				}
+
+				require.Len(t, requests, 3)
+				for _, r := range requests {
+					assert.Equal(t, "up", r.query)
+					assert.Equal(t, tt.expected, r.headers["Idempotency-Key"])
+				}
+			},
+		)
+	}
+}
+
 func TestQueryCheck_SendsHeaders(t *testing.T) {
 	server, received := fixtureServer(t, http.StatusOK, "healthy.json")
 	server.Start()
