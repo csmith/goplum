@@ -516,6 +516,14 @@ func (p *Plum) addGroup(block *config.Block) error {
 		if err := internal.DecodeSettings(&defaults, &CheckSettings{}); err != nil {
 			return fmt.Errorf("error configuring defaults for group %s: %v", block.Name, err)
 		}
+		for key := range defaults {
+			if strings.EqualFold(key, "groups") {
+				return fmt.Errorf(
+					"error configuring defaults for group %s: groups can't be set in a group's defaults",
+					block.Name,
+				)
+			}
+		}
 		group.defaults = defaults
 		// Remove defaults from settings so it doesn't interfere with decoding other fields
 		delete(block.Settings, "defaults")

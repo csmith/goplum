@@ -583,6 +583,31 @@ func TestReadConfig_ValidatesIntervalAndTimeout(t *testing.T) {
 	}
 }
 
+func TestReadConfig_RejectsGroupsInGroupDefaults(t *testing.T) {
+	tests := map[string]string{
+		"unknown group": `groups = ["nope"]`,
+		"known group":   `groups = ["g"]`,
+		"empty list":    `groups = []`,
+		"capitalised":   `Groups = ["g"]`,
+	}
+
+	for name, setting := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				dir := t.TempDir()
+				writeConfig(t, dir, "goplum.conf", "group \"g\" {\n  defaults {\n    "+setting+"\n  }\n}\n")
+
+				plum := goplum.NewPlum()
+				plum.RegisterPlugins(plugins)
+				err := plum.ReadConfig(filepath.Join(dir, "goplum.conf"))
+
+				assert.ErrorContains(t, err, "groups can't be set in a group's defaults")
+			},
+		)
+	}
+}
+
 func TestReadConfig_CheckOverrideDoesNotChangeGroupDefaults(t *testing.T) {
 	plum := loadConfig(
 		t,

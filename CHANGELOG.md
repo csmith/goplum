@@ -8,6 +8,7 @@
   those facts and the check's settings
 - Fix `prometheus.query` checks sometimes failing when the server closes an idle
   connection
+- Setting `groups` in a group's `defaults` is now rejected when loading the config
 
 ## 1.6.0 - 2026-12-11
 
