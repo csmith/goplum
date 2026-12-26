@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 - 2026-12-26
 
 - Checks now report facts such as status codes, response times and metric values
   to webhooks and the API
