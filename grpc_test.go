@@ -11,8 +11,10 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -22,6 +24,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 )
 
 func TestGrpcServer_GetCheckIncludesHistory(t *testing.T) {
@@ -199,55 +205,120 @@ func (r *resultsStream) Send(res *api.Result) error {
 }
 
 func TestGrpcServer_ResultsSurvivesClientDisconnectWhileChecksRun(t *testing.T) {
-	p := NewPlum()
-	server := NewGrpcServer(p)
+	synctest.Test(
+		t,
+		func(t *testing.T) {
+			p := NewPlum()
+			server := NewGrpcServer(p)
 
-	ctx, cancel := context.WithCancel(t.Context())
-	stream := &resultsStream{ctx: ctx, sent: make(chan *api.Result, 1)}
-	done := make(chan error, 1)
-	go func() {
-		done <- server.Results(&api.Empty{}, stream)
-	}()
+			ctx, cancel := context.WithCancel(t.Context())
+			stream := &resultsStream{ctx: ctx, sent: make(chan *api.Result, 1)}
+			done := make(chan error, 1)
+			go func() {
+				done <- server.Results(&api.Empty{}, stream)
+			}()
+			synctest.Wait()
 
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	for i := range 8 {
-		check := &ScheduledCheck{
-			Name:   fmt.Sprintf("check-%d", i),
-			Check:  goodCheck{},
-			Config: &CheckSettings{Timeout: time.Second},
-		}
-		wg.Go(
-			func() {
-				for {
-					select {
-					case <-stop:
-						return
-					default:
-						p.RunCheck(check)
-					}
+			stop := make(chan struct{})
+			var wg sync.WaitGroup
+			for i := range 8 {
+				check := &ScheduledCheck{
+					Name:   fmt.Sprintf("check-%d", i),
+					Check:  goodCheck{},
+					Config: &CheckSettings{Timeout: time.Second},
 				}
-			},
-		)
-	}
+				wg.Go(
+					func() {
+						for {
+							select {
+							case <-stop:
+								return
+							case <-time.After(time.Millisecond):
+								p.RunCheck(check)
+							}
+						}
+					},
+				)
+			}
 
-	select {
-	case <-stream.sent:
-	case <-time.After(5 * time.Second):
-		require.FailNow(t, "no results streamed")
-	}
-	cancel()
+			<-stream.sent
+			cancel()
+			require.ErrorIs(t, <-done, context.Canceled)
 
-	select {
-	case err := <-done:
-		require.ErrorIs(t, err, context.Canceled)
-	case <-time.After(5 * time.Second):
-		require.FailNow(t, "Results did not return after the client disconnected")
-	}
+			time.Sleep(50 * time.Millisecond)
+			close(stop)
+			wg.Wait()
+		},
+	)
+}
 
-	time.Sleep(50 * time.Millisecond)
-	close(stop)
-	wg.Wait()
+type largeCheck struct{}
+
+func (largeCheck) Execute(context.Context) Result {
+	return Result{State: StateGood, Detail: strings.Repeat("a", 100_000)}
+}
+
+func TestGrpcServer_ResultsEndsStreamWhenQueueOverflows(t *testing.T) {
+	synctest.Test(
+		t,
+		func(t *testing.T) {
+			p := NewPlum()
+			internalListeners := len(p.checkListeners)
+
+			lis := bufconn.Listen(1024 * 1024)
+			server := grpc.NewServer()
+			api.RegisterGoPlumServer(server, NewGrpcServer(p))
+			go func() { _ = server.Serve(lis) }()
+			defer server.Stop()
+
+			subscribe := func() api.GoPlum_ResultsClient {
+				conn, err := grpc.NewClient(
+					"passthrough:///goplum",
+					grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+						return lis.DialContext(ctx)
+					}),
+					grpc.WithTransportCredentials(insecure.NewCredentials()),
+				)
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = conn.Close() })
+
+				stream, err := api.NewGoPlumClient(conn).Results(t.Context(), &api.Empty{})
+				require.NoError(t, err)
+				synctest.Wait()
+				return stream
+			}
+
+			slow := subscribe()
+			fast := subscribe()
+			require.Len(t, p.checkListeners, internalListeners+2)
+
+			check := &ScheduledCheck{
+				Name:   "web",
+				Check:  largeCheck{},
+				Config: &CheckSettings{Timeout: time.Second},
+			}
+			const runs = 150
+			for range runs {
+				p.RunCheck(check)
+				_, err := fast.Recv()
+				require.NoError(t, err)
+				synctest.Wait()
+			}
+
+			assert.Len(t, p.checkListeners, internalListeners+1, "the slow stream should end before it's read")
+
+			received := 0
+			var err error
+			for err == nil {
+				if _, err = slow.Recv(); err == nil {
+					received++
+				}
+			}
+			assert.Equal(t, codes.ResourceExhausted, status.Code(err))
+			require.ErrorContains(t, err, "queue overflowed")
+			assert.Less(t, received, 100, "queued results shouldn't be sent before the error")
+		},
+	)
 }
 
 func TestCertReloader_PicksUpRenewedCertificate(t *testing.T) {

@@ -138,6 +138,10 @@ Each result includes `facts`: named observations made by the check, such as
 `detail`. They're reported whether the check passes or fails, but any that couldn't
 be measured are left out. Durations are integers, in nanoseconds.
 
+If a client reads too slowly and falls too far behind, its stream is ended with a
+`RESOURCE_EXHAUSTED` error. It should reconnect, then call `GetChecks` to catch up
+on anything it missed.
+
 ### GetChecks(Empty): CheckList
 
 Returns a list of all checks known to GoPlum, their current states, and their

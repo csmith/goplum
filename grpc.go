@@ -17,7 +17,9 @@ import (
 	"chameth.com/goplum/api"
 	xoidc "chameth.com/x/oidc"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -85,7 +87,10 @@ func (s *GrpcServer) Stop() {
 }
 
 func (s *GrpcServer) Results(_ *api.Empty, rs api.GoPlum_ResultsServer) error {
-	// Results are queued so a slow client doesn't stall check runners; if the queue fills up, results are dropped.
+	ctx, cancel := context.WithCancelCause(rs.Context())
+	defer cancel(nil)
+
+	// Results are queued so a slow client doesn't stall check runners; if the queue fills up, the stream is ended.
 	results := make(chan *api.Result, 100)
 	l := CheckListener(
 		func(check *ScheduledCheck, result Result) {
@@ -102,6 +107,9 @@ func (s *GrpcServer) Results(_ *api.Empty, rs api.GoPlum_ResultsServer) error {
 				Facts:  s.convertFacts(result.Facts),
 			}:
 			default:
+				cancel(
+					status.Error(codes.ResourceExhausted, "result queue overflowed: reconnect and refresh check state"),
+				)
 			}
 		},
 	)
@@ -109,16 +117,24 @@ func (s *GrpcServer) Results(_ *api.Empty, rs api.GoPlum_ResultsServer) error {
 	s.plum.AddCheckListener(l)
 	defer s.plum.RemoveCheckListener(l)
 
-	for {
-		select {
-		case <-rs.Context().Done():
-			return rs.Context().Err()
-		case r := <-results:
-			if err := rs.Send(r); err != nil {
-				return err
+	// Send can block for as long as the client doesn't read, so it mustn't hold up ending the stream. Returning from
+	// this method makes gRPC unblock it.
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case r := <-results:
+				if err := rs.Send(r); err != nil {
+					cancel(err)
+					return
+				}
 			}
 		}
-	}
+	}()
+
+	<-ctx.Done()
+	return context.Cause(ctx)
 }
 
 func (s *GrpcServer) GetChecks(_ context.Context, _ *api.Empty) (*api.CheckList, error) {

@@ -9,6 +9,8 @@
 - Fix `prometheus.query` checks sometimes failing when the server closes an idle
   connection
 - Setting `groups` in a group's `defaults` is now rejected when loading the config
+- The API's `Results` stream now ends with an error if the client falls too far
+  behind, instead of skipping results
 
 ## 1.6.0 - 2026-12-11
 
