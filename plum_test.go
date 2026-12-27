@@ -796,6 +796,50 @@ func TestUpdateStatus_SettlesSilentlyAsGood(t *testing.T) {
 	assert.Equal(t, goplum.StateFailing, alert.details[0].NewState)
 }
 
+type slowCheck struct {
+	fixedCheck
+}
+
+func (s *slowCheck) Execute(ctx context.Context) goplum.Result {
+	time.Sleep(100 * time.Millisecond)
+	return s.fixedCheck.Execute(ctx)
+}
+
+type slowAlert struct {
+	sent []time.Time
+}
+
+func (s *slowAlert) Send(goplum.AlertDetails) error {
+	s.sent = append(s.sent, time.Now())
+	time.Sleep(2 * time.Second)
+	return nil
+}
+
+func TestRun_SlowAlertsDoNotDelayReminders(t *testing.T) {
+	synctest.Test(
+		t,
+		func(t *testing.T) {
+			plum, scheduled, _, _ := newSettlingCheck(goplum.StateFailing, 5*time.Minute)
+			scheduled.Config.Interval = time.Minute
+			scheduled.Check = &slowCheck{
+				fixedCheck{state: goplum.StateFailing},
+			}
+			alert := &slowAlert{}
+			plum.Alerts["test"] = alert
+			plum.Checks["test"] = scheduled
+
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
+			defer cancel()
+			plum.Run(ctx)
+
+			require.Len(t, alert.sent, 3)
+			for i := range 2 {
+				assert.Less(t, alert.sent[i+1].Sub(alert.sent[i]), 6*time.Minute)
+			}
+		},
+	)
+}
+
 func loadConfig(t *testing.T, config string) *goplum.Plum {
 	t.Helper()
 	dir := t.TempDir()

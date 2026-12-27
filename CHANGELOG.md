@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix reminders arriving one check interval late when alerts are slow to send
+
 ## 1.7.0 - 2026-12-26
 
 - Checks now report facts such as status codes, response times and metric values

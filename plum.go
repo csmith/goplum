@@ -860,7 +860,8 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 	}
 
 	c.mu.Lock()
-	c.LastAlertTime = time.Now()
+	// Timed from the run, like the next run is, so that time spent sending doesn't push the next reminder back a run.
+	c.LastAlertTime = c.LastRun
 	c.mu.Unlock()
 }
 
