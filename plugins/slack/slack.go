@@ -10,11 +10,12 @@ import (
 	"time"
 
 	"chameth.com/goplum"
+	"chameth.com/goplum/internal"
 )
 
 const maxTextLength = 40000
 
-var client = http.Client{Timeout: 20 * time.Second}
+var client = http.Client{Timeout: 20 * time.Second, CheckRedirect: internal.FollowPOSTRedirects}
 
 type Plugin struct{}
 
@@ -49,18 +50,18 @@ func (m MessageAlert) Send(details goplum.AlertDetails) error {
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, m.Url, bytes.NewReader(payload))
 	if err != nil {
-		return err
+		return internal.WithoutURL(err)
 	}
 
 	req.Header.Add("Content-Type", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
-		return err
+		return internal.WithoutURL(err)
 	}
 
 	defer res.Body.Close()
 
-	if res.StatusCode >= 400 {
+	if res.StatusCode >= 300 {
 		return fmt.Errorf("bad response from Slack: HTTP %d", res.StatusCode)
 	}
 

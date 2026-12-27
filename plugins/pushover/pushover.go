@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"chameth.com/goplum"
+	"chameth.com/goplum/internal"
 )
 
 const (
@@ -21,7 +22,7 @@ const (
 )
 
 var (
-	client = http.Client{Timeout: 20 * time.Second}
+	client = http.Client{Timeout: 20 * time.Second, CheckRedirect: internal.FollowPOSTRedirects}
 	apiURL = "https://api.pushover.net/1/messages.json"
 )
 
@@ -109,7 +110,7 @@ func (m MessageAlert) Send(details goplum.AlertDetails) error {
 	req.Header.Add("Content-Type", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
-		return err
+		return internal.WithoutURL(err)
 	}
 
 	defer res.Body.Close()
@@ -117,7 +118,7 @@ func (m MessageAlert) Send(details goplum.AlertDetails) error {
 	if res.StatusCode >= 400 && res.StatusCode < 500 {
 		body, _ := io.ReadAll(res.Body)
 		return fmt.Errorf("error response from pushover: HTTP %d (%s)", res.StatusCode, body)
-	} else if res.StatusCode >= 500 {
+	} else if res.StatusCode >= 300 {
 		return fmt.Errorf("bad response from pushover: HTTP %d", res.StatusCode)
 	}
 

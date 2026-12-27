@@ -35,3 +35,25 @@ func TestSend_KeepsLinkWithinContentLimit(t *testing.T) {
 	assert.True(t, strings.HasSuffix(payload.Content, "\n"+link))
 	assert.Equal(t, 2000, utf8.RuneCountInString(payload.Content))
 }
+
+func TestSend_RejectsRedirectToGet(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle("POST /hook", http.RedirectHandler("/login", http.StatusFound))
+	mux.HandleFunc("GET /login", func(http.ResponseWriter, *http.Request) {})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	err := MessageAlert{Url: server.URL + "/hook"}.Send(goplum.AlertDetails{Text: "test"})
+	require.ErrorContains(t, err, "HTTP 302")
+}
+
+func TestSend_ErrorsOmitURL(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	server.Close()
+
+	for _, url := range []string{server.URL + "/secret-token", "http://bad host/secret-token"} {
+		err := MessageAlert{Url: url}.Send(goplum.AlertDetails{Text: "test"})
+		require.Error(t, err)
+		assert.NotContains(t, err.Error(), "secret-token")
+	}
+}

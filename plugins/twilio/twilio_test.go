@@ -69,3 +69,29 @@ func TestCallAlert_DoesNotReadOutLink(t *testing.T) {
 	assert.Contains(t, form.Get("Twiml"), "alert")
 	assert.NotContains(t, form.Get("Twiml"), "example.com")
 }
+
+func TestAlerts_RejectRedirectToGet(t *testing.T) {
+	old := client.Transport
+	client.Transport = roundTripFunc(
+		func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodGet {
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			}
+			return &http.Response{
+				StatusCode: http.StatusFound,
+				Header: http.Header{
+					"Location": []string{"/login"},
+				},
+				Body: http.NoBody,
+			}, nil
+		},
+	)
+	defer func() { client.Transport = old }()
+
+	for name, alert := range map[string]goplum.Alert{
+		"sms":  SmsAlert{},
+		"call": CallAlert{},
+	} {
+		require.ErrorContains(t, alert.Send(goplum.AlertDetails{Text: "test"}), "HTTP 302", name)
+	}
+}

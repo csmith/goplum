@@ -129,3 +129,14 @@ func TestValidate(t *testing.T) {
 		)
 	}
 }
+
+func TestSend_RejectsRedirectToGet(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle("POST /hook", http.RedirectHandler("/login", http.StatusFound))
+	mux.HandleFunc("GET /login", func(http.ResponseWriter, *http.Request) {})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	err := MessageAlert{Url: server.URL + "/hook"}.Send(goplum.AlertDetails{Text: "test"})
+	require.ErrorContains(t, err, "HTTP 302")
+}

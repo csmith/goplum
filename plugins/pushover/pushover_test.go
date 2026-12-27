@@ -190,3 +190,18 @@ func TestValidateSettings_RetryAndExpireBounds(t *testing.T) {
 	require.NoError(t, MessageAlert{}.validateSettings(PushSettings{Expire: 3 * time.Hour}))
 	require.Error(t, MessageAlert{}.validateSettings(PushSettings{Expire: 3*time.Hour + time.Second}))
 }
+
+func TestSend_RejectsRedirectToGet(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle("POST /hook", http.RedirectHandler("/login", http.StatusFound))
+	mux.HandleFunc("GET /login", func(http.ResponseWriter, *http.Request) {})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	old := apiURL
+	apiURL = server.URL + "/hook"
+	defer func() { apiURL = old }()
+
+	err := MessageAlert{Token: "token", Key: "key"}.Send(goplum.AlertDetails{Text: "test"})
+	require.ErrorContains(t, err, "HTTP 302")
+}

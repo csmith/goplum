@@ -12,11 +12,12 @@ import (
 	"time"
 
 	"chameth.com/goplum"
+	"chameth.com/goplum/internal"
 )
 
 const maxSmsLength = 1600
 
-var client = http.Client{Timeout: 20 * time.Second}
+var client = http.Client{Timeout: 20 * time.Second, CheckRedirect: internal.FollowPOSTRedirects}
 
 type Plugin struct{}
 
@@ -87,12 +88,12 @@ func (s SmsAlert) Send(details goplum.AlertDetails) error {
 	req.SetBasicAuth(s.Sid, s.Token)
 	res, err := client.Do(req)
 	if err != nil {
-		return err
+		return internal.WithoutURL(err)
 	}
 
 	defer res.Body.Close()
 
-	if res.StatusCode >= 400 {
+	if res.StatusCode >= 300 {
 		return fmt.Errorf("bad response from Twilio: HTTP %d", res.StatusCode)
 	}
 
@@ -129,12 +130,12 @@ func (c CallAlert) Send(details goplum.AlertDetails) error {
 	req.SetBasicAuth(c.Sid, c.Token)
 	res, err := client.Do(req)
 	if err != nil {
-		return err
+		return internal.WithoutURL(err)
 	}
 
 	defer res.Body.Close()
 
-	if res.StatusCode >= 400 {
+	if res.StatusCode >= 300 {
 		return fmt.Errorf("bad response from Twilio: HTTP %d", res.StatusCode)
 	}
 

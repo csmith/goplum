@@ -338,17 +338,7 @@ type WebHookAlert struct {
 
 var webhookTimeout = 20 * time.Second
 
-var webhookClient = &http.Client{
-	Transport: client.Transport,
-	// Most redirects turn a POST into a GET without a body, which wouldn't deliver the alert. Refused redirects are
-	// returned as the response, so errors have their status and not their target.
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if req.Method != http.MethodPost || len(via) >= 10 {
-			return http.ErrUseLastResponse
-		}
-		return nil
-	},
-}
+var webhookClient = &http.Client{Transport: client.Transport, CheckRedirect: internal.FollowPOSTRedirects}
 
 func (w WebHookAlert) Send(details goplum.AlertDetails) error {
 	b, err := json.Marshal(details)

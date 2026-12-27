@@ -141,6 +141,15 @@ func WithoutURL(err error) error {
 	return err
 }
 
+// FollowPOSTRedirects is a CheckRedirect policy that stops at redirects which would turn a POST into an empty GET.
+// The client then returns the redirect itself, so callers must treat a 3xx status as an error.
+func FollowPOSTRedirects(req *http.Request, via []*http.Request) error {
+	if req.Method != http.MethodPost || len(via) >= 10 {
+		return http.ErrUseLastResponse
+	}
+	return nil
+}
+
 const headerNameChars = "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 // AddHeaders parses "Name: Value" entries into dst. It rejects anything net/http would refuse to send, so entries

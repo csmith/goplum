@@ -15,7 +15,7 @@ import (
 // maxTextLength keeps the message well within Teams' 28 KB limit, even if every character needs escaping.
 const maxTextLength = 4000
 
-var client = http.Client{Timeout: 20 * time.Second}
+var client = http.Client{Timeout: 20 * time.Second, CheckRedirect: internal.FollowPOSTRedirects}
 
 type Plugin struct{}
 
@@ -99,7 +99,7 @@ func (m MessageAlert) Send(details goplum.AlertDetails) error {
 
 	defer res.Body.Close()
 
-	if res.StatusCode >= 400 {
+	if res.StatusCode >= 300 {
 		return fmt.Errorf("bad response from Teams: HTTP %d", res.StatusCode)
 	}
 
