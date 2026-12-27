@@ -64,7 +64,7 @@ func (g *Group) canSendAlert() bool {
 
 // recordAlert counts an alert against the group's limit, and reports whether it was the last one allowed before
 // alerts are suppressed.
-func (g *Group) recordAlert() bool {
+func (g *Group) recordAlert(now time.Time) bool {
 	if g.AlertLimit <= 0 {
 		return false
 	}
@@ -72,10 +72,19 @@ func (g *Group) recordAlert() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	now := time.Now()
 	g.pruneAlertHistory(now)
 	g.alertHistory = append(g.alertHistory, now)
 	return len(g.alertHistory) == g.AlertLimit
+}
+
+// releaseAlert stops counting an alert recorded at the given time. It may have already left the window.
+func (g *Group) releaseAlert(recorded time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if i := slices.IndexFunc(g.alertHistory, recorded.Equal); i >= 0 {
+		g.alertHistory = slices.Delete(g.alertHistory, i, i+1)
+	}
 }
 
 func (g *Group) pruneAlertHistory(now time.Time) {
@@ -398,10 +407,22 @@ func (p *Plum) runCheck(ctx context.Context, c *ScheduledCheck) {
 	}
 }
 
-// shouldSendAlert checks all groups for a check and determines if an alert should be sent, counting it against each
-// group's limit only if it is. Returns (shouldSend, suppressionWarning, suppressingGroup) where suppressionWarning
-// contains text to append if this is the last alert.
-func (p *Plum) shouldSendAlert(groupNames []string) (bool, string, string) {
+// alertReservation is an alert's slot in each of its groups' limits.
+type alertReservation struct {
+	groups  []*Group
+	time    time.Time
+	warning string // text to append to the alert if it's the last one allowed
+}
+
+func (r *alertReservation) release() {
+	for _, group := range r.groups {
+		group.releaseAlert(r.time)
+	}
+}
+
+// reserveAlert takes a slot in every one of the groups, or if any of them are at their limit, takes none and returns
+// nil and the name of the group that was.
+func (p *Plum) reserveAlert(groupNames []string) (*alertReservation, string) {
 	var groups []*Group
 	for _, groupName := range groupNames {
 		group, exists := p.Groups[groupName]
@@ -415,23 +436,23 @@ func (p *Plum) shouldSendAlert(groupNames []string) (bool, string, string) {
 
 	for _, group := range groups {
 		if !group.canSendAlert() {
-			return false, "", group.Name
+			return nil, group.Name
 		}
 	}
 
+	reservation := &alertReservation{groups: groups, time: time.Now()}
 	var warnings []string
 	for _, group := range groups {
-		if group.recordAlert() {
+		if group.recordAlert(reservation.time) {
 			warnings = append(warnings, fmt.Sprintf("[GROUP ALERT LIMIT REACHED: %s]", group.Name))
 		}
 	}
 
-	var warning string
 	if len(warnings) > 0 {
-		warning = " " + strings.Join(warnings, " ")
+		reservation.warning = " " + strings.Join(warnings, " ")
 	}
 
-	return true, warning, ""
+	return reservation, ""
 }
 
 func (p *Plum) addAlerts(alerts []*config.Block) error {
@@ -844,9 +865,11 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 	}
 
 	alerts := p.AlertsMatching(c.Config.Alerts)
+	var reservation *alertReservation
 	if len(alerts) > 0 {
-		shouldSend, suppressionWarning, suppressingGroup := p.shouldSendAlert(c.Config.Groups)
-		if !shouldSend {
+		var suppressingGroup string
+		reservation, suppressingGroup = p.reserveAlert(c.Config.Groups)
+		if reservation == nil {
 			slog.Info("Alert suppressed due to group limit", "check", c.Name, "group", suppressingGroup)
 			c.mu.Lock()
 			// If the failure hasn't been reported yet, the reminder stays due so that it's reported as soon as possible.
@@ -856,7 +879,7 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 			c.mu.Unlock()
 			return
 		}
-		details.Text += suppressionWarning
+		details.Text += reservation.warning
 	}
 
 	slog.Info("Raising alerts", "check", c.Name, "matched", len(alerts), "alerts", c.Config.Alerts)
@@ -867,6 +890,9 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 		} else {
 			sent = true
 		}
+	}
+	if reservation != nil && !sent {
+		reservation.release()
 	}
 
 	c.mu.Lock()

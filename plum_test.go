@@ -924,24 +924,48 @@ func TestRaiseAlerts_SuppressedFirstReportStaysDue(t *testing.T) {
 	)
 }
 
-func TestRaiseAlerts_FailedSendsAreNotReports(t *testing.T) {
+func TestRaiseAlerts_FailedSendsDoNotUseGroupAlertLimit(t *testing.T) {
 	synctest.Test(
 		t,
 		func(t *testing.T) {
 			alert := &failingAlert{err: errors.New("connection refused")}
-			plum, scheduled, run := newLimitedCheck(alert)
-			plum.Groups["g"].AlertWindow = 6 * time.Minute
-
-			// The reminder at 5 minutes is suppressed, and stays due as nobody has been told about the failure.
-			for range 6 {
-				run(scheduled)
-			}
-			require.Len(t, alert.details, 1)
+			_, scheduled, run := newLimitedCheck(alert)
+			start := time.Now()
 
 			run(scheduled)
-			assert.Len(t, alert.details, 2)
+			require.Len(t, alert.details, 1)
+			assert.Equal(t, start, scheduled.LastAlertTime)
+
+			// Failing to send isn't retried until the next reminder, but leaves the slot for others.
+			run(scheduled)
+			require.Len(t, alert.details, 1)
+
+			alert.err = nil
+			run(otherFailingCheck(scheduled))
+			require.Len(t, alert.details, 2)
+			assert.Equal(t, "other", alert.details[1].Name)
+
+			// The failure still hasn't been reported, so its reminder stays due until the slot is free at 14 minutes.
+			for range 11 {
+				run(scheduled)
+			}
+			require.Len(t, alert.details, 2)
+			run(scheduled)
+			require.Len(t, alert.details, 3)
+			assert.Equal(t, "test", alert.details[2].Name)
 		},
 	)
+}
+
+func TestRaiseAlerts_OneSuccessfulSendUsesGroupAlertLimit(t *testing.T) {
+	alert := &recordingAlert{}
+	plum, scheduled, _ := newLimitedCheck(alert)
+	plum.Alerts["broken"] = &failingAlert{err: errors.New("connection refused")}
+
+	plum.RunCheck(scheduled)
+	plum.RunCheck(otherFailingCheck(scheduled))
+	require.Len(t, alert.details, 1)
+	assert.Equal(t, "test", alert.details[0].Name)
 }
 
 func loadConfig(t *testing.T, config string) *goplum.Plum {

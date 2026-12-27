@@ -55,7 +55,8 @@ With `alert_limit = 2` and `alert_window = 10m`:
 - **Alert 3**: *Suppressed* (logged but not sent)
 - **Alert 4**: *Suppressed* (logged but not sent)
 
-New alerts will resume once older alerts fall outside the sliding time window.
+New alerts will resume once older alerts fall outside the sliding time window. Alerts only count towards the
+limit if at least one of the check's alert methods sends successfully.
 
 ## Group Defaults
 

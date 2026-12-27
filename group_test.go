@@ -2,9 +2,11 @@ package goplum
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGroupAlertThrottling(t *testing.T) {
@@ -19,7 +21,7 @@ func TestGroupAlertThrottling(t *testing.T) {
 
 			// Should always allow alerts when no limit set
 			assert.True(t, group.canSendAlert())
-			assert.False(t, group.recordAlert())
+			assert.False(t, group.recordAlert(time.Now()))
 			assert.True(t, group.canSendAlert())
 		},
 	)
@@ -35,7 +37,7 @@ func TestGroupAlertThrottling(t *testing.T) {
 
 			// First alert should be allowed and marked as last
 			assert.True(t, group.canSendAlert())
-			assert.True(t, group.recordAlert())
+			assert.True(t, group.recordAlert(time.Now()))
 
 			// Second alert should be blocked
 			assert.False(t, group.canSendAlert())
@@ -54,12 +56,12 @@ func TestGroupAlertThrottling(t *testing.T) {
 			// First two alerts should be normal
 			for i := range 2 {
 				assert.True(t, group.canSendAlert(), "alert %d", i+1)
-				assert.False(t, group.recordAlert(), "alert %d", i+1)
+				assert.False(t, group.recordAlert(time.Now()), "alert %d", i+1)
 			}
 
 			// Third alert should be last
 			assert.True(t, group.canSendAlert())
-			assert.True(t, group.recordAlert())
+			assert.True(t, group.recordAlert(time.Now()))
 
 			// Fourth alert should be blocked
 			assert.False(t, group.canSendAlert())
@@ -78,7 +80,7 @@ func TestGroupAlertThrottling(t *testing.T) {
 			for range 3 {
 				assert.True(t, group.canSendAlert())
 			}
-			assert.True(t, group.recordAlert())
+			assert.True(t, group.recordAlert(time.Now()))
 		},
 	)
 
@@ -93,13 +95,13 @@ func TestGroupAlertThrottling(t *testing.T) {
 			}
 
 			assert.True(t, group.canSendAlert())
-			assert.True(t, group.recordAlert())
+			assert.True(t, group.recordAlert(time.Now()))
 			assert.Len(t, group.alertHistory, 1)
 		},
 	)
 }
 
-func TestShouldSendAlert(t *testing.T) {
+func TestReserveAlert(t *testing.T) {
 	newPlum := func() *Plum {
 		p := NewPlum()
 		p.Groups["ga"] = &Group{Name: "ga", AlertLimit: 3, AlertWindow: time.Hour}
@@ -111,18 +113,18 @@ func TestShouldSendAlert(t *testing.T) {
 		"SuppressedAlertsDoNotUseOtherGroupsQuota",
 		func(t *testing.T) {
 			p := newPlum()
-			p.Groups["gb"].recordAlert()
+			p.Groups["gb"].recordAlert(time.Now())
 
 			for range 10 {
-				send, _, suppressor := p.shouldSendAlert([]string{"ga", "gb"})
-				assert.False(t, send)
+				reservation, suppressor := p.reserveAlert([]string{"ga", "gb"})
+				assert.Nil(t, reservation)
 				assert.Equal(t, "gb", suppressor)
 			}
 
 			assert.Empty(t, p.Groups["ga"].alertHistory)
-			send, warning, _ := p.shouldSendAlert([]string{"ga"})
-			assert.True(t, send)
-			assert.Empty(t, warning)
+			reservation, _ := p.reserveAlert([]string{"ga"})
+			require.NotNil(t, reservation)
+			assert.Empty(t, reservation.warning)
 		},
 	)
 
@@ -131,9 +133,9 @@ func TestShouldSendAlert(t *testing.T) {
 		func(t *testing.T) {
 			p := newPlum()
 
-			send, warning, _ := p.shouldSendAlert([]string{"ga", "gb"})
-			assert.True(t, send)
-			assert.Equal(t, " [GROUP ALERT LIMIT REACHED: gb]", warning)
+			reservation, _ := p.reserveAlert([]string{"ga", "gb"})
+			require.NotNil(t, reservation)
+			assert.Equal(t, " [GROUP ALERT LIMIT REACHED: gb]", reservation.warning)
 			assert.Len(t, p.Groups["ga"].alertHistory, 1)
 			assert.Len(t, p.Groups["gb"].alertHistory, 1)
 		},
@@ -144,18 +146,62 @@ func TestShouldSendAlert(t *testing.T) {
 		func(t *testing.T) {
 			p := newPlum()
 
-			send, _, _ := p.shouldSendAlert([]string{"ga", "ga"})
-			assert.True(t, send)
+			reservation, _ := p.reserveAlert([]string{"ga", "ga"})
+			require.NotNil(t, reservation)
 			assert.Len(t, p.Groups["ga"].alertHistory, 1)
+		},
+	)
+
+	t.Run(
+		"ReleasesOnlyItsOwnSlots",
+		func(t *testing.T) {
+			synctest.Test(
+				t,
+				func(t *testing.T) {
+					p := newPlum()
+					start := time.Now()
+
+					first, _ := p.reserveAlert([]string{"ga", "gb"})
+					require.NotNil(t, first)
+					time.Sleep(time.Minute)
+					second, _ := p.reserveAlert([]string{"ga"})
+					require.NotNil(t, second)
+
+					first.release()
+					assert.Equal(t, []time.Time{start.Add(time.Minute)}, p.Groups["ga"].alertHistory)
+					assert.Empty(t, p.Groups["gb"].alertHistory)
+				},
+			)
+		},
+	)
+
+	t.Run(
+		"ReleasingExpiredSlotKeepsOthers",
+		func(t *testing.T) {
+			synctest.Test(
+				t,
+				func(t *testing.T) {
+					p := newPlum()
+
+					first, _ := p.reserveAlert([]string{"gb"})
+					require.NotNil(t, first)
+					time.Sleep(time.Hour)
+					second, _ := p.reserveAlert([]string{"gb"})
+					require.NotNil(t, second)
+
+					first.release()
+					assert.Len(t, p.Groups["gb"].alertHistory, 1)
+				},
+			)
 		},
 	)
 
 	t.Run(
 		"NoGroups",
 		func(t *testing.T) {
-			send, warning, suppressor := newPlum().shouldSendAlert(nil)
-			assert.True(t, send)
-			assert.Empty(t, warning)
+			reservation, suppressor := newPlum().reserveAlert(nil)
+			require.NotNil(t, reservation)
+			assert.Empty(t, reservation.warning)
 			assert.Empty(t, suppressor)
 		},
 	)
