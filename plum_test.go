@@ -3,6 +3,7 @@ package goplum_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	nethttp "net/http"
@@ -836,6 +837,109 @@ func TestRun_SlowAlertsDoNotDelayReminders(t *testing.T) {
 			for i := range 2 {
 				assert.Less(t, alert.sent[i+1].Sub(alert.sent[i]), 6*time.Minute)
 			}
+		},
+	)
+}
+
+type failingAlert struct {
+	recordingAlert
+	err error
+}
+
+func (f *failingAlert) Send(details goplum.AlertDetails) error {
+	_ = f.recordingAlert.Send(details)
+	return f.err
+}
+
+// newLimitedCheck returns a check that's reminded about every 5 minutes, in a group limited to 1 alert every 12
+// minutes, and a function that runs a check then waits a minute.
+func newLimitedCheck(alert goplum.Alert) (*goplum.Plum, *goplum.ScheduledCheck, func(*goplum.ScheduledCheck)) {
+	plum, scheduled, _, _ := newSettlingCheck(goplum.StateFailing, 5*time.Minute)
+	scheduled.Config.FailingThreshold = 1
+	scheduled.Config.GoodThreshold = 1
+	scheduled.Config.Groups = []string{"g"}
+	plum.Alerts["test"] = alert
+	plum.Groups["g"] = &goplum.Group{Name: "g", AlertLimit: 1, AlertWindow: 12 * time.Minute}
+	return plum, scheduled, func(c *goplum.ScheduledCheck) {
+		plum.RunCheck(c)
+		time.Sleep(time.Minute)
+	}
+}
+
+func otherFailingCheck(scheduled *goplum.ScheduledCheck) *goplum.ScheduledCheck {
+	return &goplum.ScheduledCheck{Name: "other", Check: scheduled.Check, Config: scheduled.Config}
+}
+
+func TestRaiseAlerts_SuppressedReminderWaitsForNextInterval(t *testing.T) {
+	synctest.Test(
+		t,
+		func(t *testing.T) {
+			alert := &recordingAlert{}
+			_, scheduled, run := newLimitedCheck(alert)
+			start := time.Now()
+
+			run(scheduled)
+			for range 5 {
+				run(scheduled)
+			}
+			require.Len(t, alert.details, 1)
+			assert.Equal(t, start.Add(5*time.Minute), scheduled.LastAlertTime)
+
+			// The slot is free from 12 minutes, but the next reminder isn't due until 15.
+			for range 8 {
+				run(scheduled)
+			}
+			require.Len(t, alert.details, 1)
+
+			run(otherFailingCheck(scheduled))
+			require.Len(t, alert.details, 2)
+			assert.Equal(t, "other", alert.details[1].Name)
+		},
+	)
+}
+
+func TestRaiseAlerts_SuppressedFirstReportStaysDue(t *testing.T) {
+	synctest.Test(
+		t,
+		func(t *testing.T) {
+			alert := &recordingAlert{}
+			_, scheduled, run := newLimitedCheck(alert)
+			check := &fixedCheck{state: goplum.StateFailing}
+			scheduled.Check = check
+
+			// An earlier failure being reported doesn't count towards the next one.
+			run(scheduled)
+			check.state = goplum.StateGood
+			run(scheduled)
+			check.state = goplum.StateFailing
+			for range 10 {
+				run(scheduled)
+			}
+			require.Len(t, alert.details, 1)
+
+			run(scheduled)
+			require.Len(t, alert.details, 2)
+			assert.True(t, alert.details[1].IsReminder)
+		},
+	)
+}
+
+func TestRaiseAlerts_FailedSendsAreNotReports(t *testing.T) {
+	synctest.Test(
+		t,
+		func(t *testing.T) {
+			alert := &failingAlert{err: errors.New("connection refused")}
+			plum, scheduled, run := newLimitedCheck(alert)
+			plum.Groups["g"].AlertWindow = 6 * time.Minute
+
+			// The reminder at 5 minutes is suppressed, and stays due as nobody has been told about the failure.
+			for range 6 {
+				run(scheduled)
+			}
+			require.Len(t, alert.details, 1)
+
+			run(scheduled)
+			assert.Len(t, alert.details, 2)
 		},
 	)
 }

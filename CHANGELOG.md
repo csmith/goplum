@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Fix reminders arriving one check interval late when alerts are slow to send
+- Reminders suppressed by a group's `alert_limit` now wait for the next reminder
+  interval, instead of taking the next available slot
 
 ## 1.7.0 - 2026-12-26
 

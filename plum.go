@@ -774,6 +774,7 @@ func (p *Plum) updateStatus(c *ScheduledCheck, _ Result) {
 	var alert, reminder bool
 	if newState != oldState {
 		c.State = newState
+		c.reported = false
 		alert = c.Settled || newState == StateFailing
 		c.Settled = true
 	} else {
@@ -847,21 +848,31 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 		shouldSend, suppressionWarning, suppressingGroup := p.shouldSendAlert(c.Config.Groups)
 		if !shouldSend {
 			slog.Info("Alert suppressed due to group limit", "check", c.Name, "group", suppressingGroup)
+			c.mu.Lock()
+			// If the failure hasn't been reported yet, the reminder stays due so that it's reported as soon as possible.
+			if isReminder && c.reported {
+				c.LastAlertTime = c.LastRun
+			}
+			c.mu.Unlock()
 			return
 		}
 		details.Text += suppressionWarning
 	}
 
 	slog.Info("Raising alerts", "check", c.Name, "matched", len(alerts), "alerts", c.Config.Alerts)
+	sent := false
 	for n := range alerts {
 		if err := alerts[n].Send(details); err != nil {
 			slog.Error("Unable to send alert", "check", c.Name, "error", err)
+		} else {
+			sent = true
 		}
 	}
 
 	c.mu.Lock()
 	// Timed from the run, like the next run is, so that time spent sending doesn't push the next reminder back a run.
 	c.LastAlertTime = c.LastRun
+	c.reported = c.reported || sent
 	c.mu.Unlock()
 }
 
@@ -989,6 +1000,7 @@ type ScheduledCheck struct {
 	State         CheckState
 	Suspended     bool
 	History       ResultHistory
+	reported      bool // whether any alert has been sent for the current state; not kept across restarts
 }
 
 func (c *ScheduledCheck) Remaining() time.Duration {
