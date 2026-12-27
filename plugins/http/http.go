@@ -20,7 +20,7 @@ import (
 	"chameth.com/goplum/internal"
 )
 
-// client is shared by checks and alerts. It has no overall timeout as checks are bounded by their context,
+// client is used by checks. It has no overall timeout as checks are bounded by their context,
 // which may be configured to be longer than any default we could pick here.
 var client = newClient("tcp")
 
@@ -62,8 +62,6 @@ func isNoAddressError(err error) bool {
 	return (errors.As(err, &addrErr) && addrErr.Err == "no suitable address found") ||
 		(errors.As(err, &dnsErr) && dnsErr.IsNotFound)
 }
-
-var webhookTimeout = 20 * time.Second
 
 type Plugin struct{}
 
@@ -338,6 +336,20 @@ type WebHookAlert struct {
 	Secret  string
 }
 
+var webhookTimeout = 20 * time.Second
+
+var webhookClient = &http.Client{
+	Transport: client.Transport,
+	// Most redirects turn a POST into a GET without a body, which wouldn't deliver the alert. Refused redirects are
+	// returned as the response, so errors have their status and not their target.
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if req.Method != http.MethodPost || len(via) >= 10 {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	},
+}
+
 func (w WebHookAlert) Send(details goplum.AlertDetails) error {
 	b, err := json.Marshal(details)
 	if err != nil {
@@ -364,14 +376,14 @@ func (w WebHookAlert) Send(details goplum.AlertDetails) error {
 		return err
 	}
 
-	res, err := client.Do(req)
+	res, err := webhookClient.Do(req)
 	if err != nil {
-		return err
+		return internal.WithoutURL(err)
 	}
 
 	defer res.Body.Close()
 
-	if res.StatusCode >= 400 {
+	if res.StatusCode >= 300 {
 		return fmt.Errorf("bad response from webhook: HTTP %d", res.StatusCode)
 	}
 

@@ -6,6 +6,8 @@
 - Reminders suppressed by a group's `alert_limit` now wait for the next reminder
   interval, instead of taking the next available slot
 - Alerts that fail to send no longer count towards a group's `alert_limit`
+- `http.webhook` alerts now only follow 307 and 308 redirects, and treat any
+  other redirect as a failure to send
 
 ## 1.7.0 - 2026-12-26
 

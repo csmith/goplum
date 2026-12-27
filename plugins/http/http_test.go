@@ -5,12 +5,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -198,6 +200,69 @@ func TestWebHookAlert_ReturnsErrorOnBadStatus(t *testing.T) {
 	err := alert.Send(goplum.AlertDetails{Text: "test"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "HTTP 500")
+}
+
+func TestWebHookAlert_Redirects(t *testing.T) {
+	tests := map[int]bool{
+		http.StatusMovedPermanently:  false,
+		http.StatusFound:             false,
+		http.StatusSeeOther:          false,
+		http.StatusTemporaryRedirect: true,
+		http.StatusPermanentRedirect: true,
+	}
+
+	for status, followed := range tests {
+		t.Run(
+			strconv.Itoa(status),
+			func(t *testing.T) {
+				var requests []string
+				var body []byte
+				mux := http.NewServeMux()
+				mux.Handle("/hook", http.RedirectHandler("/secret-target", status))
+				mux.HandleFunc(
+					"/secret-target",
+					func(_ http.ResponseWriter, r *http.Request) {
+						requests = append(requests, r.Method)
+						body, _ = io.ReadAll(r.Body)
+					},
+				)
+				server := httptest.NewServer(mux)
+				defer server.Close()
+
+				err := WebHookAlert{Url: server.URL + "/hook"}.Send(goplum.AlertDetails{Text: "test"})
+				if followed {
+					require.NoError(t, err)
+					assert.Equal(t, []string{http.MethodPost}, requests)
+					assert.Contains(t, string(body), `"text":"test"`)
+				} else {
+					require.ErrorContains(t, err, fmt.Sprintf("HTTP %d", status))
+					assert.NotContains(t, err.Error(), "secret-target")
+					assert.Empty(t, requests)
+				}
+			},
+		)
+	}
+}
+
+func TestWebHookAlert_RedirectLoopIsAnError(t *testing.T) {
+	server := httptest.NewServer(http.RedirectHandler("/secret-target", http.StatusTemporaryRedirect))
+	defer server.Close()
+
+	err := WebHookAlert{Url: server.URL}.Send(goplum.AlertDetails{Text: "test"})
+	require.ErrorContains(t, err, "HTTP 307")
+	assert.NotContains(t, err.Error(), "secret-target")
+}
+
+func TestWebHookAlert_ErrorsDoNotIncludeRedirectTarget(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle("/hook", http.RedirectHandler("/secret-target", http.StatusTemporaryRedirect))
+	mux.HandleFunc("/secret-target", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	err := WebHookAlert{Url: server.URL + "/hook"}.Send(goplum.AlertDetails{Text: "test"})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "secret-target")
 }
 
 func TestWebHookAlert_ReturnsErrorOnInvalidHeader(t *testing.T) {

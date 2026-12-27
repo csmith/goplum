@@ -96,6 +96,9 @@ alert http.webhook "example" {
 
 Sends alerts as a POST request to the given webhook URL with a JSON payload.
 
+The webhook must respond with a 2xx status, or the alert is treated as not sent. Redirects are only
+followed if they keep the request as a POST (i.e., 307 and 308).
+
 If the `headers` parameter is specified, each entry is sent as an additional HTTP header on the
 request. Headers should be specified in `"Name: Value"` format. Multiple values for the same header
 name can be provided by including multiple entries.
