@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `disk.space` and `disk.inodes` checks for local filesystems
 - Fix reminders arriving one check interval late when alerts are slow to send
 - Reminders suppressed by a group's `alert_limit` now wait for the next reminder
   interval, instead of taking the next available slot

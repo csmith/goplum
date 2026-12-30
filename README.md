@@ -161,6 +161,7 @@ documentation, that explains how its checks and alerts need to be configured.
 | Plugin | checks | alerts |
 |---|---|---|
 | [discord](plugins/discord) | - | message |
+| [disk](plugins/disk) | space, inodes | - |
 | [http](plugins/http) | get, healthcheck | webhook |
 | [network](plugins/network) | connect, portscan | - |
 | [heartbeat](plugins/heartbeat) | received | - |
