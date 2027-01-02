@@ -12,6 +12,9 @@
 - Groups with an `alert_limit` but no `alert_window` are now rejected when loading
   the config, as the limit had no effect
 - Setting `--runners` below 1 is now an error, instead of running no checks
+- `plumctl results` now prints results in a more readable format
+- `plumctl` now prints errors once, to stderr, and without its usage unless the
+  arguments are wrong
 - Warnings that a group has reached its `alert_limit` are no longer cut off long
   alerts, and are included in the body of emails
 - `twilio.call` alerts now shorten long text, instead of failing to send

@@ -11,16 +11,20 @@ var (
 	rootCommand = &cobra.Command{
 		Use:   "plumctl",
 		Short: "plumctl controls a remote GoPlum instance",
+		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
+			// The arguments have been checked by now, so showing the usage won't help with any errors.
+			cmd.SilenceUsage = true
+		},
 	}
 )
 
 func main() {
-	if err := rootCommand.Execute(); err != nil {
-		bailf("Error executing command: %v", err)
+	if rootCommand.Execute() != nil {
+		os.Exit(1) // Cobra has already printed the error
 	}
 }
 
 func bailf(format string, args ...any) {
-	fmt.Printf(format+"\n", args...)
+	fmt.Fprintf(os.Stderr, "Error: "+format+"\n", args...)
 	os.Exit(1)
 }

@@ -47,7 +47,11 @@ as such in the output.
 ### plumctl results
 
 Streams check results as they happen. Each line will show the result of
-one check that was executed.
+one check that was executed, with its time, name, state, detail and facts:
+
+```
+2026-12-24T20:54:12Z example FAILING "Bad status code: 503" check_time=21.226ms response_time=20.9ms status_code=503
+```
 
 ### plumctl suspend \<check\>
 

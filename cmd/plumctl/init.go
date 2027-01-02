@@ -15,12 +15,12 @@ var initCommand = &cobra.Command{
 	Run: func(cmd *cobra.Command, args []string) {
 		_, _, err := net.SplitHostPort(args[0])
 		if err != nil {
-			bailf("Invalid host: %v", err)
+			bailf("invalid host: %v", err)
 		}
 
 		p, err := configPath()
 		if err != nil {
-			bailf("Unable to get config path: %v", err)
+			bailf("unable to get config path: %v", err)
 		}
 
 		dir := filepath.Dir(p)
@@ -33,7 +33,7 @@ var initCommand = &cobra.Command{
 			},
 		}
 		if err := SaveConfig(); err != nil {
-			bailf("Unable to save config: %v", err)
+			bailf("unable to save config: %v", err)
 		}
 
 		fmt.Printf("Config created in %s.\n", dir)
