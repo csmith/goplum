@@ -51,7 +51,7 @@ Type=simple
 Restart=always
 User=goplum
 Group=goplum
-WorkingDirectory=/tmp
+WorkingDirectory=/etc
 ExecStart=/usr/bin/goplum --config /etc/goplum.conf --tombstone /var/run/goplum.tomb
 
 [Install]
@@ -65,3 +65,9 @@ This assumes that:
  * The tombstone will be created at `/var/run/goplum.tomb`
  * You have created a `goplum` user and group.
  * The `goplum` user can read and write to `/var/run/goplum.tomb`
+
+To use the [API](api.md), put its certificates at `/etc/ca.crt`, `/etc/goplum.crt` and
+`/etc/goplum.key`, readable by the `goplum` user. Goplum looks for them in its working
+directory by default, so don't set `WorkingDirectory` to somewhere other users can write
+to, such as `/tmp`. To keep them elsewhere, set the [`--ca-cert`, `--cert` and `--key`
+flags](flags.md#ca-cert-cert-and-key).
