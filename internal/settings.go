@@ -1,6 +1,9 @@
 package internal
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -147,6 +150,36 @@ func FollowPOSTRedirects(req *http.Request, via []*http.Request) error {
 	if req.Method != http.MethodPost || len(via) >= 10 {
 		return http.ErrUseLastResponse
 	}
+	return nil
+}
+
+var jsonClient = http.Client{Timeout: 20 * time.Second, CheckRedirect: FollowPOSTRedirects}
+
+// PostJSON sends payload to the webhook at url. Errors name the service but don't include the URL, as it may contain
+// credentials.
+func PostJSON(service, url string, payload any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return WithoutURL(err)
+	}
+
+	req.Header.Add("Content-Type", "application/json")
+	res, err := jsonClient.Do(req)
+	if err != nil {
+		return WithoutURL(err)
+	}
+
+	defer res.Body.Close()
+
+	if res.StatusCode >= 300 {
+		return fmt.Errorf("bad response from %s: HTTP %d", service, res.StatusCode)
+	}
+
 	return nil
 }
 

@@ -36,6 +36,21 @@ func TestSend_KeepsLinkWithinContentLimit(t *testing.T) {
 	assert.Equal(t, 2000, utf8.RuneCountInString(payload.Content))
 }
 
+func TestValidate_ChecksURLWithoutRevealingIt(t *testing.T) {
+	require.NoError(t, MessageAlert{Url: "https://example.com/hook"}.Validate())
+
+	for _, url := range []string{
+		"",
+		"example.com/secret-token",
+		"ftp://example.com/secret-token",
+		"http://bad host/secret-token",
+	} {
+		err := MessageAlert{Url: url}.Validate()
+		require.Error(t, err, url)
+		assert.NotContains(t, err.Error(), "secret-token")
+	}
+}
+
 func TestSend_RejectsRedirectToGet(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle("POST /hook", http.RedirectHandler("/login", http.StatusFound))
@@ -44,7 +59,7 @@ func TestSend_RejectsRedirectToGet(t *testing.T) {
 	defer server.Close()
 
 	err := MessageAlert{Url: server.URL + "/hook"}.Send(goplum.AlertDetails{Text: "test"})
-	require.ErrorContains(t, err, "HTTP 302")
+	require.ErrorContains(t, err, "bad response from Discord: HTTP 302")
 }
 
 func TestSend_ErrorsOmitURL(t *testing.T) {
