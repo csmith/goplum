@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"strconv"
 	"testing"
 	"time"
@@ -252,6 +253,80 @@ func TestConnectCheck_Facts(t *testing.T) {
 	result = ConnectCheck{Network: "tcp", Address: "127.0.0.1:0"}.Execute(t.Context())
 	assert.Equal(t, goplum.StateFailing, result.State)
 	assert.Equal(t, map[goplum.Fact]any{Address: "127.0.0.1:0"}, result.Facts)
+}
+
+func TestPortScanCheck_FailsWithoutUsableAddress(t *testing.T) {
+	tests := map[string]struct {
+		network string
+		address string
+	}{
+		"unresolvable name":    {"tcp", "goplum.invalid"},
+		"malformed name":       {"tcp", "not a host"},
+		"no address in family": {"tcp6", "127.0.0.1"},
+		"IPv6 address as IPv4": {"tcp4", "::1"},
+		"unknown zone":         {"tcp", "fe80::1%nonexistent"},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				check := portScan(1, 1024)
+				check.Network = tt.network
+				check.Address = tt.address
+
+				result := executeWithGuard(t, t.Context(), check)
+				assert.Equal(t, goplum.StateFailing, result.State)
+				assert.Contains(t, result.Detail, "Unable to scan "+tt.address+": ")
+				assert.Equal(t, map[goplum.Fact]any{PortsScanned: int64(0)}, result.Facts)
+			},
+		)
+	}
+}
+
+func TestPortScanCheck_ClosedPortsPass(t *testing.T) {
+	// Port 1 is privileged and long obsolete, so nothing should be listening on it.
+	result := executeWithGuard(t, t.Context(), portScan(1, 1))
+	assert.Equal(t, goplum.StateGood, result.State, result.Detail)
+	assert.Equal(t, int64(1), result.Facts[PortsScanned])
+}
+
+func TestPortScanCheck_TriesEveryAddress(t *testing.T) {
+	port := listenRange(t, 1)
+	closed, open := netip.MustParseAddr("127.0.0.2"), netip.MustParseAddr("127.0.0.1")
+	check := portScan(port, port)
+
+	assert.True(
+		t,
+		check.check(
+			t.Context(),
+			[][]netip.Addr{
+				{closed, open},
+			},
+			port,
+		),
+	)
+	assert.True(
+		t,
+		check.check(
+			t.Context(),
+			[][]netip.Addr{
+				{open},
+				{netip.IPv6Loopback()},
+			},
+			port,
+		),
+	)
+	assert.False(
+		t,
+		check.check(
+			t.Context(),
+			[][]netip.Addr{
+				{closed},
+			},
+			port,
+		),
+	)
 }
 
 func TestPortScanCheck_Facts(t *testing.T) {

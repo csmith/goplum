@@ -40,7 +40,8 @@ Performs a scan of all ports from `start` to `end` inclusive on the given
 address. Fails if any ports are open except those in the `allow` parameter.
 
 If the target does not respond, connection attempts will be terminated after
-the `connection_timeout` elapses and the port treated as closed.
+the `connection_timeout` elapses and the port treated as closed. The check
+fails if the address can't be resolved.
 
 To improve speed, the check runs many connection attempts in parallel. This
 can be controlled with the `concurrent_connections` parameter.

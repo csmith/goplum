@@ -1,14 +1,18 @@
 package network
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"chameth.com/goplum"
@@ -126,6 +130,13 @@ func (c PortScanCheck) Timeout() time.Duration {
 }
 
 func (c PortScanCheck) Execute(ctx context.Context) goplum.Result {
+	targets, err := c.resolve(ctx)
+	if err != nil && ctx.Err() == nil {
+		result := goplum.FailingResult("Unable to scan %s: %v", c.Address, err)
+		result.Facts = map[goplum.Fact]any{PortsScanned: int64(0)}
+		return result
+	}
+
 	var (
 		mu      sync.Mutex
 		open    []int
@@ -138,7 +149,7 @@ func (c PortScanCheck) Execute(ctx context.Context) goplum.Result {
 		wg.Go(
 			func() {
 				for port := range queue {
-					isOpen := c.check(ctx, port)
+					isOpen := c.check(ctx, targets, port)
 					if !isOpen && ctx.Err() != nil {
 						// The connection may have failed because the scan was cancelled, not because the port is closed.
 						continue
@@ -221,14 +232,77 @@ func (c PortScanCheck) Validate() error {
 	return nil
 }
 
-func (c PortScanCheck) check(ctx context.Context, port int) bool {
-	d := net.Dialer{Timeout: c.ConnectionTimeout}
-	conn, err := d.DialContext(ctx, c.Network, net.JoinHostPort(c.Address, strconv.Itoa(port)))
+// resolve looks up the target's addresses, grouped by family. It returns an error if there aren't any.
+func (c PortScanCheck) resolve(ctx context.Context) ([][]netip.Addr, error) {
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, strings.Replace(c.Network, "tcp", "ip", 1), c.Address)
 	if err != nil {
-		return false
+		return nil, err
 	}
-	_ = conn.Close()
-	return true
+
+	var v4, v6 []netip.Addr
+	for _, addr := range addrs {
+		addr = addr.Unmap()
+
+		// Connecting a UDP socket doesn't send anything, but fails if the address can never work, such as when it has an
+		// unknown zone. Other errors may be temporary, and mean the ports can't be reached.
+		conn, dialErr := (&net.Dialer{}).DialContext(ctx, "udp", netip.AddrPortFrom(addr, uint16(c.Start)).String())
+		if dialErr == nil {
+			_ = conn.Close()
+		} else if errors.Is(dialErr, syscall.EINVAL) {
+			err = dialErr
+			continue
+		}
+
+		if addr.Is4() {
+			v4 = append(v4, addr)
+		} else {
+			v6 = append(v6, addr)
+		}
+	}
+
+	targets := slices.DeleteFunc([][]netip.Addr{v4, v6}, func(family []netip.Addr) bool { return len(family) == 0 })
+	if len(targets) == 0 {
+		return nil, cmp.Or(err, errors.New("no usable addresses"))
+	}
+	return targets, nil
+}
+
+// check tries both families at once, so that one that doesn't work can't use up the time needed for the other.
+func (c PortScanCheck) check(ctx context.Context, targets [][]netip.Addr, port int) bool {
+	ctx, cancel := context.WithTimeout(ctx, c.ConnectionTimeout)
+	defer cancel()
+
+	var open atomic.Bool
+	wg := sync.WaitGroup{}
+	for _, family := range targets {
+		wg.Go(
+			func() {
+				if c.checkFamily(ctx, family, port) {
+					open.Store(true)
+					cancel()
+				}
+			},
+		)
+	}
+	wg.Wait()
+	return open.Load()
+}
+
+func (c PortScanCheck) checkFamily(ctx context.Context, addrs []netip.Addr, port int) bool {
+	deadline, _ := ctx.Deadline()
+	for i, addr := range addrs {
+		// Share out the time that's left, so that an address that doesn't respond leaves some for the others.
+		d := net.Dialer{Timeout: time.Until(deadline) / time.Duration(len(addrs)-i)}
+		conn, err := d.DialContext(ctx, c.Network, netip.AddrPortFrom(addr, uint16(port)).String())
+		if err == nil {
+			_ = conn.Close()
+			return true
+		}
+		if ctx.Err() != nil {
+			return false
+		}
+	}
+	return false
 }
 
 func (c PortScanCheck) allowed(port int) bool {
