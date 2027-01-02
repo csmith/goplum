@@ -22,6 +22,8 @@
   the config, as are durations given for numbers or text, and unquoted booleans
   given for text
 - Fix `prometheus.query` checks failing for several minutes after a network change
+- `exec.command` checks that time out now kill any processes the command started,
+  and say that they timed out
 - Warnings that a group has reached its `alert_limit` are no longer cut off long
   alerts, and are included in the body of emails
 - `twilio.call` alerts now shorten long text, instead of failing to send

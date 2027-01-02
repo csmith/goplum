@@ -34,13 +34,17 @@ type CommandCheck struct {
 
 func (c CommandCheck) Execute(ctx context.Context) goplum.Result {
 	cmd := exec.CommandContext(ctx, c.Name, c.Arguments...)
+	killChildrenOnCancel(cmd)
 	err := cmd.Run()
 
+	exited := cmd.ProcessState != nil && cmd.ProcessState.Exited()
 	result := goplum.GoodResult()
-	if err != nil {
+	if cmd.ProcessState != nil && !exited && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		result = goplum.FailingResult("command timed out")
+	} else if err != nil {
 		result = goplum.FailingResult("command failed: %v", err)
 	}
-	if cmd.ProcessState != nil && cmd.ProcessState.Exited() {
+	if exited {
 		result.Facts = map[goplum.Fact]any{ExitCode: int64(cmd.ProcessState.ExitCode())}
 	}
 	return result

@@ -18,3 +18,6 @@ check exec.command "example" {
 ```
 
 Executes an arbitrary binary, passing if the exit code is 0, and failing otherwise.
+
+If the command is still running after the check's `timeout`, or when Goplum stops, it's killed along
+with any other processes it started. (On Windows, only the command itself is killed.)
