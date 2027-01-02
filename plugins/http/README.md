@@ -38,7 +38,8 @@ and `599`, and `min_status_code` must not be greater than `max_status_code`.
 
 If the `content` parameter is specified then the response body is checked for the exact string.
 By default the string must be present, and the check will fail if it is not. If `content_expected`
-is set to `false` then the string must NOT be present, and the check will fail if it is.
+is set to `false` then the string must NOT be present, and the check will fail if it is. Either way,
+the check fails if the body is larger than 10 MiB once decompressed.
 
 If the `certificate_validity` parameter is specified, then the connection must have
 been made over TLS, and the returned certificate must be valid for at least the given duration
@@ -70,8 +71,9 @@ check http.healthcheck "example" {
 Retrieves the current status from a HTTP healthcheck endpoint. The endpoint is expected
 to return JSON in a manner compatible with
 [draft-inadarei-api-health-check-04](https://tools.ietf.org/id/draft-inadarei-api-health-check-04.html). The
-check fails if the response isn't valid JSON, its `status` is missing or not recognised, or
-it has a 4xx or 5xx HTTP status code (whatever its `status` says).
+check fails if the response isn't valid JSON, its `status` is missing or not recognised, it has
+a 4xx or 5xx HTTP status code (whatever its `status` says), or it's larger than 1 MiB once
+decompressed.
 
 If the `check_components` setting is enabled, the state of each component/dependency
 reported in the healthcheck response will also be verified. This means if the overall service

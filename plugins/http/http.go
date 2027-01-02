@@ -162,6 +162,18 @@ func (b BaseCheck) do(req *http.Request, facts map[goplum.Fact]any) (*http.Respo
 	return r, nil
 }
 
+// readLimited calls read with the response's body, which fails once it's over the limit. Limits apply after
+// decompression. If the body was too big, the returned error says so in place of any error from read.
+func readLimited(r *http.Response, limit int64, read func(io.Reader) error) error {
+	err := read(http.MaxBytesReader(nil, r.Body, limit))
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return fmt.Errorf("body is larger than %d MiB", limit>>20)
+	}
+	return err
+}
+
+const maxContentSize = 10 << 20
+
 type GetCheck struct {
 	BaseCheck           `config:",squash"`
 	Content             string
@@ -208,14 +220,22 @@ func (g GetCheck) execute(ctx context.Context, facts map[goplum.Fact]any) goplum
 	}
 
 	if len(g.Content) > 0 {
-		content, err := io.ReadAll(r.Body)
+		var content []byte
+		err := readLimited(
+			r,
+			maxContentSize,
+			func(body io.Reader) (err error) {
+				content, err = io.ReadAll(body)
+				return err
+			},
+		)
 		if err != nil {
 			return goplum.FailingResult("Error reading response body: %v", err)
 		}
 
 		// TODO: It would be nice to scan the body instead of having to read it all into memory
 		// TODO: Add options around case sensitivity/consider allowing regexp
-		found := strings.Contains(string(content), g.Content)
+		found := bytes.Contains(content, []byte(g.Content))
 		if !found && g.ContentExpected {
 			return goplum.FailingResult("Body does not contain '%s'", g.Content)
 		} else if found && !g.ContentExpected {
@@ -239,6 +259,9 @@ func (g GetCheck) execute(ctx context.Context, facts map[goplum.Fact]any) goplum
 
 // Status is the overall status given in a healthcheck response, as a string. It's absent if there wasn't one.
 const Status goplum.Fact = "chameth.com/goplum/plugins/http#status"
+
+// maxHealthSize is lower than maxContentSize because decoded JSON can take up many times more memory than its source.
+const maxHealthSize = 1 << 20
 
 type HealthCheck struct {
 	BaseCheck       `config:",squash"`
@@ -279,7 +302,7 @@ func (h HealthCheck) execute(ctx context.Context, facts map[goplum.Fact]any) gop
 	}
 
 	res := &healthResponse{}
-	err = json.NewDecoder(r.Body).Decode(res)
+	err = readLimited(r, maxHealthSize, func(body io.Reader) error { return json.NewDecoder(body).Decode(res) })
 	if res.Status != "" {
 		facts[Status] = res.Status
 	}

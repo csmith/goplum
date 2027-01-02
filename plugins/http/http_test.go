@@ -1,6 +1,7 @@
 package http
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -13,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -492,6 +494,75 @@ func TestHealthCheck_FailsOnBadResponses(t *testing.T) {
 				result := HealthCheck{Url: server.URL}.Execute(context.Background())
 				assert.Equal(t, goplum.StateFailing, result.State)
 				assert.Contains(t, result.Detail, tt.detail)
+			},
+		)
+	}
+}
+
+func TestChecks_LimitDecompressedBodySize(t *testing.T) {
+	const content = "needle"
+	health := `{"status": "pass", "output": "` + content + `"}`
+
+	get := func(url string) goplum.Check {
+		return GetCheck{Url: url, Content: content, ContentExpected: true, MinStatusCode: 200, MaxStatusCode: 399}
+	}
+	getStatus := func(url string) goplum.Check {
+		return GetCheck{Url: url, MinStatusCode: 200, MaxStatusCode: 399}
+	}
+	healthCheck := func(url string) goplum.Check { return HealthCheck{Url: url} }
+
+	tests := []struct {
+		name   string
+		check  func(string) goplum.Check
+		start  string
+		size   int
+		end    string
+		state  goplum.CheckState
+		detail string
+	}{
+		{
+			"content at limit", get, content, maxContentSize, "",
+			goplum.StateGood, "",
+		},
+		{
+			"content over limit", get, content, maxContentSize + 1, "",
+			goplum.StateFailing, "Error reading response body: body is larger than 10 MiB",
+		},
+		{
+			"status only", getStatus, "", maxContentSize + 1, "",
+			goplum.StateGood, "",
+		},
+		{
+			"health at limit", healthCheck, "", maxHealthSize, health,
+			goplum.StateGood, content,
+		},
+		{
+			"health over limit", healthCheck, "", maxHealthSize + 1, health,
+			goplum.StateFailing, "Error decoding response (HTTP 200 OK): body is larger than 1 MiB",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(
+			tt.name,
+			func(t *testing.T) {
+				server := httptest.NewServer(
+					http.HandlerFunc(
+						func(w http.ResponseWriter, r *http.Request) {
+							w.Header().Set("Content-Encoding", "gzip")
+							gz := gzip.NewWriter(w)
+							_, _ = io.WriteString(gz, tt.start)
+							_, _ = io.WriteString(gz, strings.Repeat(" ", tt.size-len(tt.start)-len(tt.end)))
+							_, _ = io.WriteString(gz, tt.end)
+							_ = gz.Close()
+						},
+					),
+				)
+				defer server.Close()
+
+				result := tt.check(server.URL).Execute(t.Context())
+				assert.Equal(t, tt.state, result.State)
+				assert.Equal(t, tt.detail, result.Detail)
 			},
 		)
 	}

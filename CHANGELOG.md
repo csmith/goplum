@@ -9,6 +9,8 @@
 - Alerts sent over HTTP now only follow 307 and 308 redirects, and treat any
   other redirect as a failure to send
 - Fix Discord, Slack and `http.webhook` URLs being logged when alerts fail to send
+- `http.get` checks with `content` now fail if the response is over 10 MiB, and
+  `http.healthcheck` checks if it's over 1 MiB
 
 ## 1.7.0 - 2026-12-26
 
