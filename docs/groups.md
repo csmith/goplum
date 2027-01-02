@@ -120,7 +120,7 @@ check network.connect "database" {
 ```goplum
 group "<name>" {
   alert_limit = <number>     # optional, max alerts per window (0 = unlimited)
-  alert_window = <duration>  # optional, time window for alert limiting
+  alert_window = <duration>  # time window for alert limiting, required with a limit
 
   defaults {
     # Any check setting except 'groups'

@@ -132,6 +132,7 @@ concurrently. Running multiple checks at once increases throughput,
 but checks running in parallel can interfere with one another. On
 the other hand, not allowing any parallelism will cause long-running
 checks (e.g. those failing due to a timeout) to block other checks.
+There must be at least one.
 
 Default: `4`
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	nethttp "net/http"
@@ -583,6 +584,44 @@ func TestReadConfig_ValidatesIntervalAndTimeout(t *testing.T) {
 			},
 		)
 	}
+}
+
+func TestReadConfig_ValidatesGroupAlertWindow(t *testing.T) {
+	tests := map[string]struct {
+		settings string
+		valid    bool
+	}{
+		"limit with window":      {"alert_limit = 2\n alert_window = 10m", true},
+		"limit without window":   {"alert_limit = 2", false},
+		"limit with no window":   {"alert_limit = 2\n alert_window = 0", false},
+		"no limit":               {"", true},
+		"disabled limit":         {"alert_limit = 0", true},
+		"window without a limit": {"alert_window = 10m", true},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				dir := t.TempDir()
+				writeConfig(t, dir, "goplum.conf", "group \"web\" {\n"+tt.settings+"\n}\n")
+				err := goplum.NewPlum().ReadConfig(filepath.Join(dir, "goplum.conf"))
+				if tt.valid {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, "group web: alert_window must be set to use alert_limit")
+				}
+			},
+		)
+	}
+}
+
+func TestRun_RejectsTooFewRunners(t *testing.T) {
+	require.NoError(t, flag.Set("runners", "0"))
+	defer func() { require.NoError(t, flag.Set("runners", "4")) }()
+
+	err := goplum.Run(nil, "missing.conf", "", nil)
+	require.EqualError(t, err, "runners must be at least 1, got 0")
 }
 
 func TestReadConfig_RejectsGroupsInGroupDefaults(t *testing.T) {

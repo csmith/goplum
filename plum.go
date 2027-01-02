@@ -560,6 +560,10 @@ func (p *Plum) addGroup(block *config.Block) error {
 		return fmt.Errorf("error configuring group %s: alert_limit can't be negative", block.Name)
 	}
 
+	if group.AlertLimit > 0 && group.AlertWindow <= 0 {
+		return fmt.Errorf("error configuring group %s: alert_window must be set to use alert_limit", block.Name)
+	}
+
 	p.Groups[block.Name] = group
 	return nil
 }
@@ -1104,6 +1108,10 @@ func ValidateConfig(plugins map[string]Plugin, configPath string) error {
 // until a value is received on signals, then saves state and cleans up. An error is returned if goplum couldn't start.
 // It is expected that flag.Parse has been called prior to calling this method.
 func Run(plugins map[string]Plugin, configPath, tombStonePath string, signals <-chan os.Signal) error {
+	if *runners < 1 {
+		return fmt.Errorf("runners must be at least 1, got %d", *runners)
+	}
+
 	p := NewPlum()
 	p.RegisterPlugins(plugins)
 

@@ -9,6 +9,9 @@
 - Fix reminders arriving one check interval late when alerts are slow to send
 - Reminders suppressed by a group's `alert_limit` now wait for the next reminder
   interval, instead of taking the next available slot
+- Groups with an `alert_limit` but no `alert_window` are now rejected when loading
+  the config, as the limit had no effect
+- Setting `--runners` below 1 is now an error, instead of running no checks
 - Warnings that a group has reached its `alert_limit` are no longer cut off long
   alerts, and are included in the body of emails
 - `twilio.call` alerts now shorten long text, instead of failing to send
