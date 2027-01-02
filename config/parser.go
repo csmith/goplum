@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"dario.cat/mergo"
 )
 
 // Load parses the configuration file at path, along with any files it includes. Included files are resolved
@@ -185,28 +183,28 @@ func (p *Parser) Parse() error {
 				return err
 			}
 		case tokenAlert:
-			block, err := p.parseBlockWithTypeAndName(false)
+			block, err := p.parseBlockWithTypeAndName()
 			if err != nil {
 				return err
 			}
 			block.Position = p.position(t)
 			p.AlertBlocks = append(p.AlertBlocks, block)
 		case tokenCheck:
-			block, err := p.parseBlockWithTypeAndName(false)
+			block, err := p.parseBlockWithTypeAndName()
 			if err != nil {
 				return err
 			}
 			block.Position = p.position(t)
 			p.CheckBlocks = append(p.CheckBlocks, block)
 		case tokenPlugin:
-			block, err := p.parseBlockWithType(false)
+			block, err := p.parseBlockWithType()
 			if err != nil {
 				return err
 			}
 			block.Position = p.position(t)
 			p.PluginSettings = append(p.PluginSettings, block)
 		case tokenGroup:
-			block, err := p.parseBlockWithName(true)
+			block, err := p.parseBlockWithName()
 			if err != nil {
 				return err
 			}
@@ -244,14 +242,15 @@ func (p *Parser) parseDefaults(t *token) error {
 	if err != nil {
 		return err
 	}
-	return mergo.Merge(&p.DefaultSettings, val)
+	p.DefaultSettings = val
+	return nil
 }
 
 func (p *Parser) position(t *token) Position {
 	return Position{File: p.file, Line: t.Line}
 }
 
-func (p *Parser) parseBlockWithTypeAndName(allowDefaults bool) (*Block, error) {
+func (p *Parser) parseBlockWithTypeAndName() (*Block, error) {
 	kind, err := p.take(tokenIdentifier)
 	if err != nil {
 		return nil, err
@@ -260,7 +259,7 @@ func (p *Parser) parseBlockWithTypeAndName(allowDefaults bool) (*Block, error) {
 	if err != nil {
 		return nil, err
 	}
-	val, err := p.parseBlock(allowDefaults)
+	val, err := p.parseBlock(false)
 	if err != nil {
 		return nil, err
 	}
@@ -271,12 +270,12 @@ func (p *Parser) parseBlockWithTypeAndName(allowDefaults bool) (*Block, error) {
 	}, nil
 }
 
-func (p *Parser) parseBlockWithType(allowDefaults bool) (*Block, error) {
+func (p *Parser) parseBlockWithType() (*Block, error) {
 	kind, err := p.take(tokenIdentifier)
 	if err != nil {
 		return nil, err
 	}
-	val, err := p.parseBlock(allowDefaults)
+	val, err := p.parseBlock(false)
 	if err != nil {
 		return nil, err
 	}
@@ -286,12 +285,12 @@ func (p *Parser) parseBlockWithType(allowDefaults bool) (*Block, error) {
 	}, nil
 }
 
-func (p *Parser) parseBlockWithName(allowDefaults bool) (*Block, error) {
+func (p *Parser) parseBlockWithName() (*Block, error) {
 	name, err := p.take(tokenString)
 	if err != nil {
 		return nil, err
 	}
-	val, err := p.parseBlock(allowDefaults)
+	val, err := p.parseBlock(true)
 	if err != nil {
 		return nil, err
 	}
@@ -361,14 +360,14 @@ func (p *Parser) parseAssignment() (any, error) {
 
 	if n.Class == tokenArrayStart {
 		p.backup()
-		return p.parseSequence(tokenArrayStart, tokenArrayEnd)
+		return p.parseSequence()
 	} else {
 		return n.Value, nil
 	}
 }
 
-func (p *Parser) parseSequence(start, end tokenClass) ([]any, error) {
-	if _, err := p.take(start); err != nil {
+func (p *Parser) parseSequence() ([]any, error) {
+	if _, err := p.take(tokenArrayStart); err != nil {
 		return nil, err
 	}
 
@@ -379,9 +378,9 @@ func (p *Parser) parseSequence(start, end tokenClass) ([]any, error) {
 	for {
 		var wanted []tokenClass
 		if delim {
-			wanted = []tokenClass{tokenDelimiter, end}
+			wanted = []tokenClass{tokenDelimiter, tokenArrayEnd}
 		} else {
-			wanted = []tokenClass{tokenBoolean, tokenDuration, tokenFloat, tokenInt, tokenString, end}
+			wanted = []tokenClass{tokenBoolean, tokenDuration, tokenFloat, tokenInt, tokenString, tokenArrayEnd}
 		}
 
 		t, err := p.take(wanted...)
@@ -390,27 +389,17 @@ func (p *Parser) parseSequence(start, end tokenClass) ([]any, error) {
 		}
 
 		switch t.Class {
-		case end:
+		case tokenArrayEnd:
 			return values, nil
 		case tokenDelimiter:
-			break
 		case firstType:
 			values = append(values, t.Value)
 		default:
-			if firstType == tokenError {
-				if t.Class == tokenBoolean ||
-					t.Class == tokenDuration ||
-					t.Class == tokenFloat ||
-					t.Class == tokenInt ||
-					t.Class == tokenString {
-					firstType = t.Class
-					values = append(values, t.Value)
-				} else {
-					return nil, unexpected(t, tokenBoolean, tokenDuration, tokenFloat, tokenInt, tokenString, end)
-				}
-			} else {
-				return nil, unexpected(t, firstType, end)
+			if firstType != tokenError {
+				return nil, unexpected(t, firstType, tokenArrayEnd)
 			}
+			firstType = t.Class
+			values = append(values, t.Value)
 		}
 
 		delim = !delim

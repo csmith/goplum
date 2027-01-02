@@ -21,53 +21,49 @@ type token struct {
 type tokenClass int
 
 const (
-	tokenError         tokenClass = iota // Parsing error - value is the error text
-	tokenEOF                             // End of file
-	tokenBlockStart                      // {
-	tokenBlockEnd                        // }
-	tokenIdentifier                      // 'foo' in 'foo = "bar"', or 'foo { ... }'
-	tokenAssignment                      // '=' in 'foo = bar'
-	tokenString                          // "string" - value is unquoted string
-	tokenInt                             // 123 - value is an int
-	tokenFloat                           // 1.234 - value is a float32
-	tokenDuration                        // 10d3m - value is a time.Duration
-	tokenBoolean                         // true/false - value is a boolean
-	tokenDelimiter                       // ,
-	tokenFunctionStart                   // (
-	tokenFunctionEnd                     // )
-	tokenArrayStart                      // [
-	tokenArrayEnd                        // ]
-	tokenAlert                           // alert
-	tokenDefaults                        // defaults
-	tokenCheck                           // check
-	tokenPlugin                          // plugin
-	tokenGroup                           // group
-	tokenInclude                         // include
+	tokenError      tokenClass = iota // Parsing error - value is the error text
+	tokenEOF                          // End of file
+	tokenBlockStart                   // {
+	tokenBlockEnd                     // }
+	tokenIdentifier                   // 'foo' in 'foo = "bar"', or 'foo { ... }'
+	tokenAssignment                   // '=' in 'foo = bar'
+	tokenString                       // "string" - value is unquoted string
+	tokenInt                          // 123 - value is an int
+	tokenFloat                        // 1.234 - value is a float32
+	tokenDuration                     // 10d3m - value is a time.Duration
+	tokenBoolean                      // true/false - value is a boolean
+	tokenDelimiter                    // ,
+	tokenArrayStart                   // [
+	tokenArrayEnd                     // ]
+	tokenAlert                        // alert
+	tokenDefaults                     // defaults
+	tokenCheck                        // check
+	tokenPlugin                       // plugin
+	tokenGroup                        // group
+	tokenInclude                      // include
 )
 
 var tokenNames = map[tokenClass]string{
-	tokenError:         "error",
-	tokenEOF:           "EOF",
-	tokenBlockStart:    "start of block",
-	tokenBlockEnd:      "end of block",
-	tokenIdentifier:    "identifier",
-	tokenAssignment:    "assignment",
-	tokenString:        "quoted string",
-	tokenInt:           "integer",
-	tokenFloat:         "float",
-	tokenDuration:      "duration",
-	tokenBoolean:       "boolean",
-	tokenDelimiter:     "delimiter",
-	tokenFunctionStart: "start of function arguments",
-	tokenFunctionEnd:   "end of function arguments",
-	tokenArrayStart:    "start of array",
-	tokenArrayEnd:      "end of array",
-	tokenAlert:         "alert keyword",
-	tokenDefaults:      "defaults keyword",
-	tokenCheck:         "check keyword",
-	tokenPlugin:        "plugin keyword",
-	tokenGroup:         "group keyword",
-	tokenInclude:       "include keyword",
+	tokenError:      "error",
+	tokenEOF:        "EOF",
+	tokenBlockStart: "start of block",
+	tokenBlockEnd:   "end of block",
+	tokenIdentifier: "identifier",
+	tokenAssignment: "assignment",
+	tokenString:     "quoted string",
+	tokenInt:        "integer",
+	tokenFloat:      "float",
+	tokenDuration:   "duration",
+	tokenBoolean:    "boolean",
+	tokenDelimiter:  "delimiter",
+	tokenArrayStart: "start of array",
+	tokenArrayEnd:   "end of array",
+	tokenAlert:      "alert keyword",
+	tokenDefaults:   "defaults keyword",
+	tokenCheck:      "check keyword",
+	tokenPlugin:     "plugin keyword",
+	tokenGroup:      "group keyword",
+	tokenInclude:    "include keyword",
 }
 
 var keywords = map[string]tokenClass{
@@ -93,8 +89,6 @@ var symbols = map[rune]tokenClass{
 	'}': tokenBlockEnd,
 	'=': tokenAssignment,
 	',': tokenDelimiter,
-	'(': tokenFunctionStart,
-	')': tokenFunctionEnd,
 	'[': tokenArrayStart,
 	']': tokenArrayEnd,
 }

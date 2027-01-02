@@ -1,6 +1,6 @@
 [
   {
-    "Class": 17,
+    "Class": 15,
     "Line": 2,
     "Column": 0,
     "Value": "defaults"
@@ -24,7 +24,7 @@
     "Value": 61
   },
   {
-    "Class": 14,
+    "Class": 12,
     "Line": 3,
     "Column": 13,
     "Value": 91
@@ -66,7 +66,7 @@
     "Value": 44
   },
   {
-    "Class": 15,
+    "Class": 13,
     "Line": 3,
     "Column": 36,
     "Value": 93
@@ -114,7 +114,7 @@
     "Value": 125
   },
   {
-    "Class": 16,
+    "Class": 14,
     "Line": 12,
     "Column": 0,
     "Value": "alert"

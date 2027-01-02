@@ -1,6 +1,6 @@
 [
   {
-    "Class": 17,
+    "Class": 15,
     "Line": 1,
     "Column": 0,
     "Value": "defaults"
@@ -24,7 +24,7 @@
     "Value": 61
   },
   {
-    "Class": 14,
+    "Class": 12,
     "Line": 2,
     "Column": 13,
     "Value": 91
@@ -66,7 +66,7 @@
     "Value": 44
   },
   {
-    "Class": 15,
+    "Class": 13,
     "Line": 2,
     "Column": 36,
     "Value": 93
@@ -114,7 +114,7 @@
     "Value": 125
   },
   {
-    "Class": 16,
+    "Class": 14,
     "Line": 7,
     "Column": 0,
     "Value": "alert"
@@ -216,7 +216,7 @@
     "Value": 125
   },
   {
-    "Class": 18,
+    "Class": 16,
     "Line": 14,
     "Column": 0,
     "Value": "check"
@@ -282,7 +282,7 @@
     "Value": 125
   },
   {
-    "Class": 19,
+    "Class": 17,
     "Line": 19,
     "Column": 0,
     "Value": "plugin"
@@ -324,7 +324,7 @@
     "Value": 125
   },
   {
-    "Class": 20,
+    "Class": 18,
     "Line": 23,
     "Column": 0,
     "Value": "group"
@@ -378,7 +378,7 @@
     "Value": 600000000000
   },
   {
-    "Class": 17,
+    "Class": 15,
     "Line": 27,
     "Column": 4,
     "Value": "defaults"
