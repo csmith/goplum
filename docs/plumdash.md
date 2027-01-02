@@ -14,7 +14,7 @@ that can reach it could read the dashboard using DNS rebinding.
 To install the latest version:
 
 ```
-$ go install chameth.com/goplum/cmd/plumdash
+$ go install chameth.com/goplum/cmd/plumdash@latest
 ```
 
 plumdash needs the certificate from your Certificate Authority, and a cert and

@@ -45,6 +45,12 @@ the `connection_timeout` elapses and the port treated as closed.
 To improve speed, the check runs many connection attempts in parallel. This
 can be controlled with the `concurrent_connections` parameter.
 
+The check's `timeout` setting is ignored, as scans can take a long time if the
+target doesn't respond: up to `connection_timeout` for every batch of
+`concurrent_connections` ports. A scan also occupies one of Goplum's
+[runners](../../docs/flags.md#runners) until it finishes. Scan a smaller range
+of ports, or change those two settings, to make it quicker.
+
 By default, connection attempts will be made over TCP (IPv6 or IPv4 using Fast Fallback).
 If the `network` parameter is included then connection attempts will be limited to that
 network. Valid options are: "tcp", "tcp4", "tcp6".

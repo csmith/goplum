@@ -24,4 +24,5 @@ that probability (i.e. a value of 0.8 means a check has an 80% chance to pass).
 alert debug.sysout "example" {}
 ```
 
-Prints alerts to system out, prefixed with 'DEBUG ALERT'.
+Logs alerts as `Debug alert`, at the `info` level. They won't appear if `--log.level`
+is set to `warn` or `error`.

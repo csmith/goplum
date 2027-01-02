@@ -88,7 +88,7 @@ alert twilio.sms "Text Bob" {
    involved. These are all just given as `key = value` pairs.
 
 This simple example will try to retrieve https://example.com/
-every thirty seconds. If it fails three times in a row, a text
+every thirty seconds. If it fails twice in a row, a text
 message will be sent using Twilio. Then if it consistently starts
 passing again another message will be sent saying it has recovered.
 Don't worry - these numbers are all configurable: see the

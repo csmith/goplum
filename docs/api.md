@@ -63,7 +63,7 @@ Created out/Client1.crt from out/Client1.csr signed by out/ca.key
 Note that clients do not need to specify IP addresses or domains.
 
 > **Tip:** You should keep all `.key` files, and in particular the certificate authority's
-> key file (`out/CertAuth.key` in the example above), private. You should consider
+> key file (`out/ca.key` in the example above), private. You should consider
 > adding a passphrase to the certificate authority's private key using
 > certstrap's `--passphrase` flag.
 
