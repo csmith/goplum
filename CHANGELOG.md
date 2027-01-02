@@ -15,6 +15,9 @@
 - `plumctl results` now prints results in a more readable format
 - `plumctl` now prints errors once, to stderr, and without its usage unless the
   arguments are wrong
+- `snmp.int` checks with `at_least` above `at_most` are now rejected when loading
+  the config
+- Fix `smtp.send` alerts showing memory addresses for some check settings
 - Warnings that a group has reached its `alert_limit` are no longer cut off long
   alerts, and are included in the body of emails
 - `twilio.call` alerts now shorten long text, instead of failing to send

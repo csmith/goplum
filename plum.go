@@ -965,6 +965,8 @@ func formatValue(value any) string {
 		return formatFloat(v)
 	case []string:
 		return strings.Join(v, ", ")
+	case []int:
+		return strings.Trim(strings.ReplaceAll(fmt.Sprint(v), " ", ", "), "[]")
 	default:
 		return fmt.Sprint(v)
 	}

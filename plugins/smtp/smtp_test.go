@@ -368,3 +368,29 @@ func TestSendAlert_UsesMailboxAddressInEnvelope(t *testing.T) {
 		)
 	}
 }
+
+func TestSendAlert_ListsSettingsInBody(t *testing.T) {
+	type config struct {
+		Query   string
+		AtLeast *float64 `config:"at_least"`
+		AtMost  *float64 `config:"at_most"`
+		Auth    struct {
+			Password string
+		}
+	}
+	settings := config{Query: "up", AtLeast: new(0.5)}
+	settings.Auth.Password = "[redacted]"
+
+	body, err := io.ReadAll(
+		sendAndParse(t, goplum.AlertDetails{
+			LastResult: &goplum.Result{},
+			Config:     settings,
+		}).Body,
+	)
+	require.NoError(t, err)
+	assert.Contains(
+		t,
+		string(body),
+		"Check config:\r\n\tat_least = 0.5\r\n\tauth.password = [redacted]\r\n\tquery = up\r\n\r\n",
+	)
+}

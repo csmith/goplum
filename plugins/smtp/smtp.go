@@ -6,19 +6,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"chameth.com/goplum"
+	"chameth.com/goplum/internal"
 	xsmtp "chameth.com/x/smtp"
-	"github.com/go-viper/mapstructure/v2"
 )
 
 type Plugin struct{}
@@ -155,19 +157,10 @@ func (s SendAlert) subject(details goplum.AlertDetails) string {
 }
 
 func (s SendAlert) body(details goplum.AlertDetails) string {
-	settings := make(map[string]any)
-	dec, _ := mapstructure.NewDecoder(
-		&mapstructure.DecoderConfig{
-			TagName:          "config",
-			Result:           &settings,
-			WeaklyTypedInput: true,
-		},
-	)
-	_ = dec.Decode(details.Config)
-
+	settings := internal.FlattenSettings(details.Config)
 	config := strings.Builder{}
-	for k, v := range settings {
-		config.WriteString(fmt.Sprintf("\t%s = %v\r\n", k, v))
+	for _, name := range slices.Sorted(maps.Keys(settings)) {
+		fmt.Fprintf(&config, "\t%s = %v\r\n", name, settings[name])
 	}
 
 	link := ""

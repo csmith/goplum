@@ -21,7 +21,8 @@ Queries one or more SNMP OIDs, and checks that the (integer) value is in the giv
 
 Port and community are optional, defaulting to `161` and `public`.
 
-Only one of `at_least` and `at_most` needs to be specified, but both can be.
+Either, both or neither of `at_least` and `at_most` can be specified. With neither, the check passes
+if the OIDs return integers.
 
 ### snmp.string
 

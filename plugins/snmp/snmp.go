@@ -3,7 +3,6 @@ package snmp
 import (
 	"context"
 	"errors"
-	"math"
 	"math/big"
 	"strings"
 	"time"
@@ -31,8 +30,6 @@ func (p Plugin) Check(kind string) goplum.Check {
 		return IntCheck{
 			Community: "public",
 			Port:      161,
-			AtLeast:   math.MinInt64,
-			AtMost:    math.MaxInt64,
 		}
 	default:
 		return nil
@@ -179,8 +176,8 @@ func octetString(variable gosnmp.SnmpPDU) (string, bool) {
 
 type IntCheck struct {
 	BaseCheck `config:",squash"`
-	AtLeast   int64 `config:"at_least"`
-	AtMost    int64 `config:"at_most"`
+	AtLeast   *int64 `config:"at_least"`
+	AtMost    *int64 `config:"at_most"`
 }
 
 func (c IntCheck) Execute(ctx context.Context) goplum.Result {
@@ -188,6 +185,16 @@ func (c IntCheck) Execute(ctx context.Context) goplum.Result {
 	result := c.execute(ctx, facts)
 	result.Facts = facts
 	return result
+}
+
+func (c IntCheck) Validate() error {
+	if err := c.BaseCheck.Validate(); err != nil {
+		return err
+	}
+	if c.AtLeast != nil && c.AtMost != nil && *c.AtLeast > *c.AtMost {
+		return errors.New("at_least must not be greater than at_most")
+	}
+	return nil
 }
 
 func (c IntCheck) execute(ctx context.Context, facts map[goplum.Fact]any) goplum.Result {
@@ -203,10 +210,10 @@ func (c IntCheck) execute(ctx context.Context, facts map[goplum.Fact]any) goplum
 		}
 
 		val := gosnmp.ToBigInt(variable.Value)
-		if val.Cmp(big.NewInt(c.AtLeast)) == -1 {
-			return goplum.FailingResult("OID %s returned %d, must be at least %d", variable.Name, val, c.AtLeast)
-		} else if val.Cmp(big.NewInt(c.AtMost)) == 1 {
-			return goplum.FailingResult("OID %s returned %d, must be at most %d", variable.Name, val, c.AtMost)
+		if c.AtLeast != nil && val.Cmp(big.NewInt(*c.AtLeast)) < 0 {
+			return goplum.FailingResult("OID %s returned %d, must be at least %d", variable.Name, val, *c.AtLeast)
+		} else if c.AtMost != nil && val.Cmp(big.NewInt(*c.AtMost)) > 0 {
+			return goplum.FailingResult("OID %s returned %d, must be at most %d", variable.Name, val, *c.AtMost)
 		}
 	}
 

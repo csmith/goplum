@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"chameth.com/goplum"
+	"chameth.com/goplum/internal"
 	"github.com/gosnmp/gosnmp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,8 +25,8 @@ func TestIntCheck_DoesNotLeakSockets(t *testing.T) {
 		Port:      startAgent(t, respondWith(gosnmp.Integer, 42)),
 		Community: "public",
 		Oid:       []string{".1.3.6.1.2.1.1.3.0"},
-		AtLeast:   0,
-		AtMost:    100,
+		AtLeast:   new(int64(0)),
+		AtMost:    new(int64(100)),
 	}
 
 	before := openFds(t)
@@ -69,8 +70,8 @@ func TestIntCheck_FailsOnNonNumericValues(t *testing.T) {
 					Port:      startAgent(t, respondWith(berType, nil)),
 					Community: "public",
 					Oid:       []string{".1.3.6.1.2.1.1.3.0"},
-					AtLeast:   0,
-					AtMost:    100,
+					AtLeast:   new(int64(0)),
+					AtMost:    new(int64(100)),
 				}
 
 				result := check.Execute(context.Background())
@@ -225,8 +226,8 @@ func TestIntCheck_ReportsEveryValueOnFailure(t *testing.T) {
 		Port:      startAgent(t, respondWith(gosnmp.Integer, 42)),
 		Community: "public",
 		Oid:       []string{".1.3.6.1.2.1.1.3.0", ".1.3.6.1.2.1.1.7.0"},
-		AtLeast:   100,
-		AtMost:    200,
+		AtLeast:   new(int64(100)),
+		AtMost:    new(int64(200)),
 	}
 
 	result := check.Execute(t.Context())
@@ -235,4 +236,45 @@ func TestIntCheck_ReportsEveryValueOnFailure(t *testing.T) {
 	assert.Equal(t, int64(42), result.Facts[Value+".1.3.6.1.2.1.1.3.0"])
 	assert.Equal(t, int64(42), result.Facts[Value+".1.3.6.1.2.1.1.7.0"])
 	assert.NotContains(t, result.Facts, Value)
+}
+
+func TestIntCheck_ValidatesBounds(t *testing.T) {
+	tests := map[string]struct {
+		atLeast *int64
+		atMost  *int64
+		valid   bool
+	}{
+		"none":     {nil, nil, true},
+		"lower":    {new(int64(5)), nil, true},
+		"upper":    {nil, new(int64(-5)), true},
+		"equal":    {new(int64(0)), new(int64(0)), true},
+		"inverted": {new(int64(1)), new(int64(0)), false},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				check := Plugin{}.Check("int").(IntCheck)
+				check.Agent = "192.0.2.1"
+				check.Oid = []string{".1.3"}
+				check.AtLeast, check.AtMost = tt.atLeast, tt.atMost
+
+				if tt.valid {
+					require.NoError(t, check.Validate())
+				} else {
+					require.EqualError(t, check.Validate(), "at_least must not be greater than at_most")
+				}
+			},
+		)
+	}
+}
+
+func TestIntCheck_OmittedBoundsAreNotSettings(t *testing.T) {
+	check := Plugin{}.Check("int").(IntCheck)
+	check.AtMost = new(int64(0))
+
+	settings := internal.FlattenSettings(check)
+	assert.NotContains(t, settings, "at_least")
+	assert.Equal(t, int64(0), settings["at_most"])
 }

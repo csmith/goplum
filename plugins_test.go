@@ -301,6 +301,7 @@ func TestFormatValue(t *testing.T) {
 		"infinity":         {math.Inf(-1), "-Inf"},
 		"hours":            {26*time.Hour + 1234*time.Millisecond, "26h0m1s"},
 		"milliseconds":     {12345678 * time.Nanosecond, "12.35ms"},
+		"integers":         {[]int{80, 443}, "80, 443"},
 		"negative":         {-90*time.Second - time.Millisecond, "-1m30s"},
 	}
 

@@ -127,9 +127,12 @@ func (g *ReceivedCheck) Execute(_ context.Context) goplum.Result {
 	if received.IsZero() {
 		// We've not received a heartbeat since we started
 		delta := time.Since(created)
-		result := goplum.IndeterminateResult("No heartbeat received since monitoring started at %s", created)
+		result := goplum.IndeterminateResult(
+			"No heartbeat received since monitoring started at %s",
+			created.UTC().Format(time.RFC3339),
+		)
 		if delta > g.Within {
-			result = goplum.FailingResult("No heartbeat received in %s", delta)
+			result = goplum.FailingResult("No heartbeat received in %s", delta.Round(time.Second))
 		}
 		result.Facts = map[goplum.Fact]any{MonitoringTime: delta}
 		return result
@@ -138,7 +141,7 @@ func (g *ReceivedCheck) Execute(_ context.Context) goplum.Result {
 	delta := time.Since(received)
 	result := goplum.GoodResult()
 	if delta > g.Within {
-		result = goplum.FailingResult("No heartbeat received in %s", delta)
+		result = goplum.FailingResult("No heartbeat received in %s", delta.Round(time.Second))
 	}
 	result.Facts = map[goplum.Fact]any{Age: delta}
 	return result

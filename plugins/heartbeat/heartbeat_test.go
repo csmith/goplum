@@ -101,6 +101,7 @@ func TestReceivedCheck_Execute_reportsMonitoringTimeUntilFirstHeartbeat(t *testi
 			time.Sleep(30 * time.Second)
 			result := check.Execute(t.Context())
 			assert.Equal(t, goplum.StateIndeterminate, result.State)
+			assert.Equal(t, "No heartbeat received since monitoring started at 2000-01-01T00:00:00Z", result.Detail)
 			assert.Equal(t, map[goplum.Fact]any{MonitoringTime: 30 * time.Second}, result.Facts)
 
 			time.Sleep(time.Minute)
