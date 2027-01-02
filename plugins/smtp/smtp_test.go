@@ -3,6 +3,8 @@ package smtp
 import (
 	"bufio"
 	"io"
+	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"strings"
@@ -156,8 +158,33 @@ func sendAndParse(t *testing.T, details goplum.AlertDetails) *mail.Message {
 		}.Send(details),
 	)
 
-	message, err := mail.ReadMessage(strings.NewReader((<-sessions).data))
+	return parseMessage(t, (<-sessions).data)
+}
+
+// parseMessage checks the message is suitable for sending, and returns it with its subject and body decoded.
+func parseMessage(t *testing.T, data string) *mail.Message {
+	t.Helper()
+
+	assert.NotRegexp(t, `[^\x00-\x7F]`, data)
+	for line := range strings.SplitSeq(strings.TrimSuffix(data, "\r\n"), "\r\n") {
+		assert.LessOrEqual(t, len(line), 998)
+		assert.NotContains(t, line, "\n")
+		assert.NotContains(t, line, "\r")
+		if strings.Contains(line, "=?utf-8?") {
+			assert.LessOrEqual(t, len(line), 76)
+		}
+	}
+
+	message, err := mail.ReadMessage(strings.NewReader(data))
 	require.NoError(t, err)
+	assert.Equal(t, "1.0", message.Header.Get("MIME-Version"))
+	assert.Equal(t, "text/plain; charset=utf-8", message.Header.Get("Content-Type"))
+	assert.Equal(t, "quoted-printable", message.Header.Get("Content-Transfer-Encoding"))
+
+	subject, err := new(mime.WordDecoder).DecodeHeader(message.Header.Get("Subject"))
+	require.NoError(t, err)
+	message.Header["Subject"] = []string{subject}
+	message.Body = quotedprintable.NewReader(message.Body)
 	return message
 }
 
@@ -281,4 +308,63 @@ func TestSendAlert_KeepsWarningWithLongDetail(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(body), "\r\n"+warning+"\r\n")
 	assert.Contains(t, string(body), detail)
+}
+
+func TestSendAlert_EncodesNonASCIIAndLongLines(t *testing.T) {
+	text := strings.Repeat("déjà vu 🎉 ", 200)
+
+	message := sendAndParse(
+		t,
+		goplum.AlertDetails{
+			Text:       text,
+			LastResult: &goplum.Result{Detail: text + "\nnext\rlast"},
+		},
+	)
+
+	assert.Equal(t, goplum.Truncate("Alert: "+text, 200), message.Header.Get("Subject"))
+	body, err := io.ReadAll(message.Body)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "Check message: "+text+"\r\nnext\r\nlast\r\n")
+}
+
+func TestSendAlert_UsesMailboxAddressInEnvelope(t *testing.T) {
+	tests := map[string]struct {
+		configured string
+		envelope   string
+		header     string
+	}{
+		"plain":       {"a@example.com", "a@example.com", "a@example.com"},
+		"brackets":    {"<a@example.com>", "a@example.com", "<a@example.com>"},
+		"name":        {"Goplum <a@example.com>", "a@example.com", `"Goplum" <a@example.com>`},
+		"UTF-8 name":  {"Zoë <a@example.com>", "a@example.com", "=?utf-8?q?Zo=C3=AB?= <a@example.com>"},
+		"unparseable": {"a..b@example.com", "a..b@example.com", "a..b@example.com"},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				withSendTimeout(t, 5*time.Second)
+				addr, sessions := startServer(t)
+				alert := SendAlert{
+					Server:   addr,
+					Username: "user",
+					Password: "pass",
+					From:     tt.configured,
+					To:       tt.configured,
+				}
+				require.NoError(t, alert.Validate())
+				require.NoError(t, alert.Send(goplum.AlertDetails{
+					LastResult: &goplum.Result{},
+				}))
+
+				session := <-sessions
+				assert.Contains(t, session.commands, "MAIL FROM:<"+tt.envelope+">")
+				assert.Contains(t, session.commands, "RCPT TO:<"+tt.envelope+">")
+				message := parseMessage(t, session.data)
+				assert.Equal(t, tt.header, message.Header.Get("From"))
+				assert.Equal(t, tt.header, message.Header.Get("To"))
+			},
+		)
+	}
 }

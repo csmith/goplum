@@ -8,6 +8,8 @@
 - Warnings that a group has reached its `alert_limit` are no longer cut off long
   alerts, and are included in the body of emails
 - `twilio.call` alerts now shorten long text, instead of failing to send
+- Fix `smtp.send` alerts being rejected by some mail servers when they contain
+  non-ASCII text or long lines, or when an address includes a name
 - Alerts that fail to send no longer count towards a group's `alert_limit`
 - Alerts sent over HTTP now only follow 307 and 308 redirects, and treat any
   other redirect as a failure to send

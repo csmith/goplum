@@ -1,10 +1,15 @@
 package smtp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
+	"mime/quotedprintable"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"regexp"
 	"strings"
@@ -46,21 +51,20 @@ func (s SendAlert) Send(details goplum.AlertDetails) error {
 	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
 	defer cancel()
 
+	message, err := s.message(details)
+	if err != nil {
+		return err
+	}
+
+	_, fromAddress := mailbox(s.From)
+	_, toAddress := mailbox(s.To)
 	host, _, _ := net.SplitHostPort(s.Server)
 	return xsmtp.SendMail(ctx,
 		s.Server,
 		smtp.PlainAuth("", s.Username, s.Password, host),
-		s.From,
-		[]string{s.To},
-		[]byte(
-			fmt.Sprintf(
-				"To: %s\r\nSubject: %s\r\nFrom: %s\r\n\r\n%s\r\n",
-				s.To,
-				s.subject(details),
-				s.From,
-				s.body(details),
-			),
-		),
+		fromAddress,
+		[]string{toAddress},
+		message,
 	)
 }
 
@@ -82,6 +86,54 @@ func (s SendAlert) Validate() error {
 	}
 
 	return nil
+}
+
+func (s SendAlert) message(details goplum.AlertDetails) ([]byte, error) {
+	from, _ := mailbox(s.From)
+	to, _ := mailbox(s.To)
+
+	var b bytes.Buffer
+	fmt.Fprintf(
+		&b,
+		"To:%s\r\nSubject:%s\r\nFrom:%s\r\n",
+		fold(to),
+		fold(mime.QEncoding.Encode("utf-8", s.subject(details))),
+		fold(from),
+	)
+	b.WriteString("MIME-Version: 1.0\r\n")
+	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
+	b.WriteString("Content-Transfer-Encoding: quoted-printable\r\n\r\n")
+
+	w := quotedprintable.NewWriter(&b)
+	if _, err := io.WriteString(w, s.body(details)+"\r\n"); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+// fold puts each encoded word of a header's value on its own line, as lines that have them are limited to 76 characters
+// and a word may take up 75. Values that aren't encoded are short enough to stay on one line.
+func fold(value string) string {
+	if !strings.HasPrefix(value, "=?") {
+		return " " + value
+	}
+	return "\r\n " + strings.ReplaceAll(value, "?= =?", "?=\r\n =?")
+}
+
+// mailbox returns an address as it should appear in a header, and as it should appear in the envelope. Addresses that
+// can't be parsed are used as they are, as some servers may accept them.
+func mailbox(configured string) (header, envelope string) {
+	address, err := mail.ParseAddress(configured)
+	if err != nil {
+		return configured, configured
+	}
+	if address.Name == "" {
+		return configured, address.Address
+	}
+	return address.String(), address.Address
 }
 
 const (

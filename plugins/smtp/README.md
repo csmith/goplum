@@ -18,7 +18,8 @@ alert smtp.send "example" {
 ```
 
 Sends an e-mail message via an SMTP server. All parameters are required except
-for `subject_prefix` which defaults to `"Goplum alert: "`.
+for `subject_prefix` which defaults to `"Goplum alert: "`. The `from` and `to`
+addresses can include a name, such as `"Goplum <alerts@example.com>"`.
 
 If the SMTP server supports STARTTLS, the connection will switch to use TLS
 prior to sending any authentication details.
