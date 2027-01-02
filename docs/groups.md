@@ -43,7 +43,8 @@ Both checks belong to the "webservices" group and share the same alert limits.
 When multiple checks in a group fail simultaneously, Goplum will:
 
 1. Send the first N alerts normally (where N = `alert_limit`)
-2. The final alert before reaching the limit includes a warning: `[GROUP ALERT LIMIT REACHED: groupname]`
+2. The final alert before reaching the limit includes a warning: `[GROUP ALERT LIMIT REACHED: groupname]`.
+   If the alert is too long to send whole, its text is shortened to keep the warning
 3. Suppress all subsequent alerts from that group until the sliding time window allows new alerts
 
 ### Example Behavior

@@ -120,6 +120,9 @@ strings `"NaN"`, `"+Inf"` and `"-Inf"`.
 If the check has a [custom message](../../README.md#custom-messages), it's included as `message`.
 It's left out if any of the placeholders in the message don't have a value.
 
+If the alert is the last one allowed by a group's [alert limit](../../docs/groups.md#alert-limiting), the
+warning at the end of `text` is also included on its own as `warning`.
+
 ```json
 {
   "text": "Check 'example' is now failing (Bad status code: 503), was good.",

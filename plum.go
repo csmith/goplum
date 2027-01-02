@@ -412,7 +412,7 @@ func (p *Plum) runCheck(ctx context.Context, c *ScheduledCheck) {
 type alertReservation struct {
 	groups  []*Group
 	time    time.Time
-	warning string // text to append to the alert if it's the last one allowed
+	warning string // empty unless this is the last alert allowed
 }
 
 func (r *alertReservation) release() {
@@ -450,7 +450,7 @@ func (p *Plum) reserveAlert(groupNames []string) (*alertReservation, string) {
 	}
 
 	if len(warnings) > 0 {
-		reservation.warning = " " + strings.Join(warnings, " ")
+		reservation.warning = strings.Join(warnings, " ")
 	}
 
 	return reservation, ""
@@ -880,7 +880,10 @@ func (p *Plum) raiseAlerts(c *ScheduledCheck, lastResult *Result, previousState,
 			c.mu.Unlock()
 			return
 		}
-		details.Text += reservation.warning
+		if reservation.warning != "" {
+			details.Warning = reservation.warning
+			details.Text += " " + reservation.warning
+		}
 	}
 
 	slog.Info("Raising alerts", "check", c.Name, "matched", len(alerts), "alerts", c.Config.Alerts)

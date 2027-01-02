@@ -135,7 +135,7 @@ func TestReserveAlert(t *testing.T) {
 
 			reservation, _ := p.reserveAlert([]string{"ga", "gb"})
 			require.NotNil(t, reservation)
-			assert.Equal(t, " [GROUP ALERT LIMIT REACHED: gb]", reservation.warning)
+			assert.Equal(t, "[GROUP ALERT LIMIT REACHED: gb]", reservation.warning)
 			assert.Len(t, p.Groups["ga"].alertHistory, 1)
 			assert.Len(t, p.Groups["gb"].alertHistory, 1)
 		},

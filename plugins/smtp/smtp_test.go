@@ -259,3 +259,26 @@ func TestSendAlert_IncludesWholeMessageAndDetailInBody(t *testing.T) {
 	assert.Contains(t, string(body), "\r\nCheck message: "+text+"\r\n")
 	assert.Contains(t, string(body), "\r\nCheck detail: original detail\r\n")
 }
+
+func TestSendAlert_KeepsWarningWithLongDetail(t *testing.T) {
+	const warning = "[GROUP ALERT LIMIT REACHED: web]"
+	detail := strings.Repeat("a", 300)
+
+	message := sendAndParse(
+		t,
+		goplum.AlertDetails{
+			Text:       detail + " " + warning,
+			Warning:    warning,
+			LastResult: &goplum.Result{Detail: detail},
+		},
+	)
+
+	subject := message.Header.Get("Subject")
+	assert.Len(t, []rune(subject), 200)
+	assert.True(t, strings.HasSuffix(subject, "… "+warning), subject)
+
+	body, err := io.ReadAll(message.Body)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "\r\n"+warning+"\r\n")
+	assert.Contains(t, string(body), detail)
+}

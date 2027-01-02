@@ -5,6 +5,8 @@
 - Fix reminders arriving one check interval late when alerts are slow to send
 - Reminders suppressed by a group's `alert_limit` now wait for the next reminder
   interval, instead of taking the next available slot
+- Warnings that a group has reached its `alert_limit` are no longer cut off long
+  alerts, and are included in the body of emails
 - Alerts that fail to send no longer count towards a group's `alert_limit`
 - Alerts sent over HTTP now only follow 307 and 308 redirects, and treat any
   other redirect as a failure to send

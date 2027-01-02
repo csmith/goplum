@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"chameth.com/goplum"
 	xsmtp "chameth.com/x/smtp"
@@ -55,21 +56,12 @@ func (s SendAlert) Send(details goplum.AlertDetails) error {
 			fmt.Sprintf(
 				"To: %s\r\nSubject: %s\r\nFrom: %s\r\n\r\n%s\r\n",
 				s.To,
-				subject(s.SubjectPrefix+details.Text),
+				s.subject(details),
 				s.From,
 				s.body(details),
 			),
 		),
 	)
-}
-
-const maxSubjectLength = 200
-
-var lineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
-
-// subject makes text fit on a single header line. The full check detail is still available in the message body.
-func subject(text string) string {
-	return goplum.Truncate(lineBreaks.Replace(text), maxSubjectLength)
 }
 
 var sendTimeout = 20 * time.Second
@@ -90,6 +82,24 @@ func (s SendAlert) Validate() error {
 	}
 
 	return nil
+}
+
+const (
+	maxSubjectLength = 200
+	minSubjectText   = 100 // even if a long prefix means it's then cut off
+)
+
+var lineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
+
+// subject fits on a single header line. The full check detail is still available in the message body.
+func (s SendAlert) subject(details goplum.AlertDetails) string {
+	return goplum.Truncate(
+		lineBreaks.Replace(
+			s.SubjectPrefix+
+				details.ShortText(max(maxSubjectLength-utf8.RuneCountInString(s.SubjectPrefix), minSubjectText)),
+		),
+		maxSubjectLength,
+	)
 }
 
 func (s SendAlert) body(details goplum.AlertDetails) string {
@@ -113,6 +123,11 @@ func (s SendAlert) body(details goplum.AlertDetails) string {
 		link = fmt.Sprintf("Link: %s\r\n\r\n", details.Link)
 	}
 
+	warning := ""
+	if details.Warning != "" {
+		warning = details.Warning + "\r\n\r\n"
+	}
+
 	message, detail := details.LastResult.Detail, ""
 	if details.Message != "" {
 		message = details.Message
@@ -122,11 +137,12 @@ func (s SendAlert) body(details goplum.AlertDetails) string {
 	}
 
 	return fmt.Sprintf(
-		"Check '%s' (type %s) is now %s (was: %s).\r\n\r\nCheck message: %s\r\n\r\n%s%sCheck config:\r\n%s\r\n",
+		"Check '%s' (type %s) is now %s (was: %s).\r\n\r\n%sCheck message: %s\r\n\r\n%s%sCheck config:\r\n%s\r\n",
 		details.Name,
 		details.Type,
 		details.NewState,
 		details.PreviousState,
+		warning,
 		message,
 		detail,
 		link,

@@ -223,8 +223,11 @@ func shorten(s string, size int) string {
 
 // AlertDetails contains information about a triggered alert
 type AlertDetails struct {
-	// Text is a short, pre-generated message describing the alert.
+	// Text is a short, pre-generated message describing the alert. It ends with Warning, if there is one.
 	Text string `json:"text"`
+	// Warning says which groups have reached their alert limits, so won't send any more alerts for now. It's empty if none
+	// have.
+	Warning string `json:"warning,omitempty"`
 	// Name is the name of the check that transitioned.
 	Name string `json:"name"`
 	// Type is the type of check involved.
@@ -246,8 +249,22 @@ type AlertDetails struct {
 	Message string `json:"message,omitempty"`
 }
 
+// minTextWithWarning is how much of the alert text must survive for a warning to be kept in a limited message.
+const minTextWithWarning = 30
+
 // minTextWithLink is how much of the alert text must survive for a link to be worth including in a limited message.
 const minTextWithLink = 100
+
+// ShortText returns Text, shortened to at most limit characters. Warning is kept, unless it's too long or limit is too
+// small for it to fit alongside a useful amount of text.
+func (d AlertDetails) ShortText(limit int) string {
+	text, ok := strings.CutSuffix(d.Text, " "+d.Warning)
+	room := limit - utf8.RuneCountInString(d.Warning) - 1
+	if !ok || d.Warning == "" || room < minTextWithWarning {
+		return Truncate(d.Text, limit)
+	}
+	return Truncate(text, room) + " " + d.Warning
+}
 
 // TextWithLink returns Text, followed by Link on its own line if there is one.
 //
@@ -265,10 +282,10 @@ func (d AlertDetails) TextWithLink(limit int) string {
 
 	room := limit - utf8.RuneCountInString(suffix)
 	if room < minTextWithLink {
-		return Truncate(d.Text, limit)
+		return d.ShortText(limit)
 	}
 
-	return Truncate(d.Text, room) + suffix
+	return d.ShortText(room) + suffix
 }
 
 // Truncate shortens s to at most limit characters, which must be positive, ending it with an ellipsis if anything

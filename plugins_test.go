@@ -119,10 +119,13 @@ func TestRedact_RemovesPasswordsFromUrls(t *testing.T) {
 
 func TestAlertDetails_TextWithLink(t *testing.T) {
 	const link = "https://example.com/runbook"
+	const warning = "[GROUP ALERT LIMIT REACHED: web]"
+	longWarning := strings.Repeat("w", 180)
 
 	tests := map[string]struct {
 		text     string
 		link     string
+		warning  string
 		limit    int
 		expected string
 	}{
@@ -164,13 +167,38 @@ func TestAlertDetails_TextWithLink(t *testing.T) {
 			limit:    120,
 			expected: strings.Repeat("a", 119) + "…",
 		},
+		"warning within limit": {
+			text:     "alert " + warning,
+			warning:  warning,
+			limit:    200,
+			expected: "alert " + warning,
+		},
+		"text shortened to keep warning": {
+			text:     strings.Repeat("a", 300) + " " + warning,
+			warning:  warning,
+			limit:    200,
+			expected: strings.Repeat("a", 166) + "… " + warning,
+		},
+		"text shortened to keep warning and link": {
+			text:     strings.Repeat("a", 300) + " " + warning,
+			link:     link,
+			warning:  warning,
+			limit:    200,
+			expected: strings.Repeat("a", 138) + "… " + warning + "\n" + link,
+		},
+		"warning too long to keep": {
+			text:     strings.Repeat("a", 300) + " " + longWarning,
+			warning:  longWarning,
+			limit:    200,
+			expected: strings.Repeat("a", 199) + "…",
+		},
 	}
 
 	for name, tt := range tests {
 		t.Run(
 			name,
 			func(t *testing.T) {
-				details := AlertDetails{Text: tt.text, Link: tt.link}
+				details := AlertDetails{Text: tt.text, Link: tt.link, Warning: tt.warning}
 				assert.Equal(t, tt.expected, details.TextWithLink(tt.limit))
 			},
 		)

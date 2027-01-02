@@ -423,7 +423,8 @@ check debug.random "loud" {
 
 	require.Len(t, alert.details, 1)
 	assert.Equal(t, "loud", alert.details[0].Name)
-	assert.Contains(t, alert.details[0].Text, "[GROUP ALERT LIMIT REACHED: g]")
+	assert.Equal(t, "[GROUP ALERT LIMIT REACHED: g]", alert.details[0].Warning)
+	assert.True(t, strings.HasSuffix(alert.details[0].Text, " "+alert.details[0].Warning))
 }
 
 func TestScheduledCheck_AddResult_ReachesThresholdOfFullHistory(t *testing.T) {
