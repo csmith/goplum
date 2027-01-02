@@ -118,6 +118,12 @@ certificate signed by the CA *or* send a valid token. The warning above about
 public CAs still applies to the CA certificate in that case. If the CA
 certificate file doesn't exist, only tokens are accepted.
 
+Because anyone can connect before sending a token, the API limits its clients in
+this mode. It accepts 64 connections at once, each with up to 32 concurrent calls,
+and further ones wait until there's room. Connections with no calls in progress
+are closed after five minutes, but `Results` streams can stay open indefinitely.
+The metadata for each call, including the token, can't be over 32 KiB.
+
 Go clients can connect with a token using `api.ConnectWithToken`, which takes an
 `oauth2.TokenSource` in place of the client certificate and key.
 

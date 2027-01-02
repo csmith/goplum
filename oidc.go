@@ -6,11 +6,13 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"time"
 
 	xoidc "chameth.com/x/oidc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
@@ -75,8 +77,16 @@ func (a *apiAuthenticator) stream(
 	return handler(srv, ss)
 }
 
-// serverOptions returns the TLS config and interceptors for an API that accepts OIDC tokens and, if clientCAs is
-// given, client certificates as well.
+const (
+	maxAPIConnections = 64
+	maxAPIStreams     = 32       // per connection
+	maxAPIHeaderSize  = 32 << 10 // per call, including the token
+	maxAPIRequestSize = 64 << 10 // requests hold at most the name of a check
+	apiWindowSize     = 64 << 10 // the smallest gRPC allows
+)
+
+// serverOptions returns the TLS config, interceptors and limits for an API that accepts OIDC tokens and, if clientCAs
+// is given, client certificates as well. The listener must be limited to maxAPIConnections separately.
 func (a *apiAuthenticator) serverOptions(tlsConfig *tls.Config) []grpc.ServerOption {
 	if tlsConfig.ClientCAs != nil {
 		tlsConfig.ClientAuth = tls.VerifyClientCertIfGiven
@@ -88,5 +98,20 @@ func (a *apiAuthenticator) serverOptions(tlsConfig *tls.Config) []grpc.ServerOpt
 		grpc.Creds(credentials.NewTLS(tlsConfig)),
 		grpc.ChainUnaryInterceptor(a.unary),
 		grpc.ChainStreamInterceptor(a.stream),
+		// Tokens are only checked once a call's request has arrived, so these limit what anonymous clients can hold open.
+		grpc.MaxConcurrentStreams(maxAPIStreams),
+		grpc.MaxHeaderListSize(maxAPIHeaderSize),
+		grpc.MaxRecvMsgSize(maxAPIRequestSize),
+		grpc.StaticStreamWindowSize(apiWindowSize),
+		grpc.StaticConnWindowSize(apiWindowSize),
+		grpc.ConnectionTimeout(20 * time.Second),
+		// Free up connections that are unused or whose client has gone away. Neither affects streams that are in use.
+		grpc.KeepaliveParams(
+			keepalive.ServerParameters{
+				MaxConnectionIdle: 5 * time.Minute,
+				Time:              time.Minute,
+				Timeout:           20 * time.Second,
+			},
+		),
 	}
 }

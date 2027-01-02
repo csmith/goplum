@@ -11,6 +11,8 @@
 - Fix Discord, Slack and `http.webhook` URLs being logged when alerts fail to send
 - `http.get` checks with `content` now fail if the response is over 10 MiB, and
   `http.healthcheck` checks if it's over 1 MiB
+- The API now limits the number of connections and concurrent calls when OIDC is
+  enabled
 
 ## 1.7.0 - 2026-12-26
 

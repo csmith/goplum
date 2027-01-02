@@ -16,6 +16,7 @@ import (
 
 	"chameth.com/goplum/api"
 	xoidc "chameth.com/x/oidc"
+	"golang.org/x/net/netutil"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -66,6 +67,10 @@ func (s *GrpcServer) Start() error {
 	lis, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", fmt.Sprintf("0.0.0.0:%d", *apiPort))
 	if err != nil {
 		return fmt.Errorf("unable to listen on port %d for API requests: %w", *apiPort, err)
+	}
+
+	if *oidcIssuer != "" {
+		lis = netutil.LimitListener(lis, maxAPIConnections)
 	}
 
 	slog.Info("Starting API server", "port", *apiPort, "oidc", *oidcIssuer != "")
