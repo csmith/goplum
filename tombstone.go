@@ -96,6 +96,12 @@ func (ts *TombStone) Restore(checks map[string]*ScheduledCheck) error {
 	for i := range checks {
 		check := checks[i]
 		if saved, ok := ts.Checks[check.Name]; ok {
+			for _, result := range saved.History {
+				if result != nil {
+					cleanText(result)
+				}
+			}
+
 			check.mu.Lock()
 			check.LastRun = saved.LastRun
 			check.Settled = saved.Settled

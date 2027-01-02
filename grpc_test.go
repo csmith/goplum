@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"math/big"
 	"net"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode/utf8"
 
 	"chameth.com/goplum/api"
 	"github.com/stretchr/testify/assert"
@@ -28,6 +30,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestGrpcServer_GetCheckIncludesHistory(t *testing.T) {
@@ -411,4 +414,92 @@ func TestGrpcServer_GetCheckSendsFactsWithTheirTypes(t *testing.T) {
 		},
 		facts,
 	)
+}
+
+type textCheck struct {
+	detail string
+	facts  map[Fact]any
+}
+
+func (c textCheck) Execute(context.Context) Result {
+	return Result{State: StateGood, Detail: c.detail, Facts: maps.Clone(c.facts)}
+}
+
+func TestGrpcServer_GetChecksSendsValidText(t *testing.T) {
+	p := NewPlum()
+	check := &ScheduledCheck{
+		Name: "web",
+		Check: textCheck{
+			detail: "HTTP 500 Erreur g\xe9n\xe9rale",
+			facts:  map[Fact]any{"status": "d\xe9grad\xe9", "ok": "é"},
+		},
+		Config: &CheckSettings{Timeout: time.Second},
+	}
+	p.Checks["web"] = check
+	p.RunCheck(check)
+
+	res, err := NewGrpcServer(p).GetChecks(t.Context(), &api.Empty{})
+	require.NoError(t, err)
+	_, err = proto.Marshal(res)
+	require.NoError(t, err)
+
+	result := check.LastResult()
+	assert.Equal(t, StateGood, result.State)
+	assert.Equal(t, "HTTP 500 Erreur g\uFFFDn\uFFFDrale", result.Detail)
+	assert.Equal(t, "d\uFFFDgrad\uFFFD", result.Facts["status"])
+	assert.Equal(t, "é", result.Facts["ok"])
+}
+
+func TestGrpcServer_GetChecksFitsInClientLimit(t *testing.T) {
+	huge := strings.Repeat("é", 1<<20)
+	facts := map[Fact]any{"status": "pass", "huge": huge, "larger": huge + "a", Fact(huge): "name", "ports": int64(3)}
+	for i := range 10_000 {
+		facts[Fact(fmt.Sprintf("label.%d", i))] = "value"
+	}
+
+	tests := map[string]func(*Plum, *ScheduledCheck){
+		"run": func(p *Plum, check *ScheduledCheck) {
+			for range len(check.History) {
+				p.RunCheck(check)
+			}
+		},
+		"restored": func(_ *Plum, check *ScheduledCheck) {
+			saved := CheckTombStone{State: StateGood}
+			for i := range saved.History {
+				saved.History[i] = &Result{State: StateGood, Detail: huge, Facts: maps.Clone(facts)}
+			}
+			ts := &TombStone{
+				Time:   time.Now(),
+				Checks: map[string]CheckTombStone{"web": saved},
+			}
+			require.NoError(t, ts.Restore(map[string]*ScheduledCheck{"web": check}))
+		},
+	}
+
+	for name, fill := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				p := NewPlum()
+				check := &ScheduledCheck{
+					Name:   "web",
+					Check:  textCheck{detail: huge, facts: facts},
+					Config: &CheckSettings{Timeout: time.Second},
+				}
+				p.Checks["web"] = check
+				fill(p, check)
+
+				res, err := NewGrpcServer(p).GetChecks(t.Context(), &api.Empty{})
+				require.NoError(t, err)
+				require.Len(t, res.GetChecks()[0].GetHistory(), len(check.History))
+				assert.Less(t, proto.Size(res), 512<<10)
+
+				result := check.LastResult()
+				assert.Equal(t, StateGood, result.State)
+				assert.True(t, utf8.ValidString(result.Detail))
+				assert.True(t, strings.HasSuffix(result.Detail, "é…"))
+				assert.Equal(t, int64(3), result.Facts["ports"])
+			},
+		)
+	}
 }

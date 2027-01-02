@@ -392,6 +392,7 @@ func (p *Plum) runCheck(ctx context.Context, c *ScheduledCheck) {
 		result.Facts = map[Fact]any{}
 	}
 	result.Facts[CheckTime] = time.Since(start)
+	cleanText(&result)
 
 	c.AddResult(&result)
 

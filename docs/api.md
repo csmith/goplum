@@ -144,6 +144,10 @@ Each result includes `facts`: named observations made by the check, such as
 `detail`. They're reported whether the check passes or fails, but any that couldn't
 be measured are left out. Durations are integers, in nanoseconds.
 
+Very long text is shortened, and ends with `…`. A result's `detail` is limited to
+4 KiB, and its text facts to 12 KiB in total. If there are too many text facts to
+fit, some are left out.
+
 If a client reads too slowly and falls too far behind, its stream is ended with a
 `RESOURCE_EXHAUSTED` error. It should reconnect, then call `GetChecks` to catch up
 on anything it missed.

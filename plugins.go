@@ -1,6 +1,7 @@
 package goplum
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,7 +9,9 @@ import (
 	"math"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -104,10 +107,11 @@ type Result struct {
 	State CheckState `json:"state"`
 	// Time is the time the check was performed.
 	Time time.Time `json:"time"`
-	// Detail is an short, optional explanation of the current state.
+	// Detail is an short, optional explanation of the current state. Goplum shortens it if it's over 4 KiB.
 	Detail string `json:"detail,omitempty"`
 	// Facts provides details about the check and/or the remote service, such as the response time or version.
 	// Values should be an int64, float64, string or time.Duration, so that they're available from the API.
+	// Goplum shortens or removes strings if there's over 12 KiB of them in total, including their names.
 	Facts map[Fact]any `json:"facts,omitempty"`
 }
 
@@ -148,6 +152,62 @@ func FailingResult(format string, a ...any) Result {
 		Time:   time.Now(),
 		Detail: fmt.Sprintf(format, a...),
 	}
+}
+
+const (
+	maxDetailSize   = 4 << 10
+	maxFactTextSize = 12 << 10 // for all of a result's text facts, including their names
+	minFactShare    = 256
+)
+
+// cleanText makes the result's text valid UTF-8, and shortens it to a size that's reasonable to keep and send.
+// The smallest facts are kept whole where possible, so one huge fact doesn't affect the others.
+func cleanText(r *Result) {
+	r.Detail = shorten(strings.ToValidUTF8(r.Detail, "\uFFFD"), maxDetailSize)
+
+	type textFact struct {
+		name  Fact
+		value string
+	}
+	var facts []textFact
+	for name, value := range r.Facts {
+		if text, ok := value.(string); ok {
+			facts = append(facts, textFact{name, strings.ToValidUTF8(text, "\uFFFD")})
+		}
+	}
+	slices.SortFunc(
+		facts,
+		func(a, b textFact) int {
+			return cmp.Or(cmp.Compare(len(a.name)+len(a.value), len(b.name)+len(b.value)), cmp.Compare(a.name, b.name))
+		},
+	)
+
+	remaining := maxFactTextSize
+	for i, fact := range facts {
+		room := min(remaining, max(remaining/(len(facts)-i), minFactShare)) - len(fact.name)
+		if room < len(ellipsis) {
+			delete(r.Facts, fact.name)
+			continue
+		}
+		value := shorten(fact.value, room)
+		r.Facts[fact.name] = value
+		remaining -= len(fact.name) + len(value)
+	}
+}
+
+const ellipsis = "…"
+
+// shorten is like Truncate, but limits the size in bytes, which must be enough for an ellipsis. The result never
+// shares memory with s if anything was removed.
+func shorten(s string, size int) string {
+	if len(s) <= size {
+		return s
+	}
+	end := size - len(ellipsis)
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end] + ellipsis
 }
 
 // AlertDetails contains information about a triggered alert
@@ -206,7 +266,7 @@ func Truncate(s string, limit int) string {
 	if utf8.RuneCountInString(s) <= limit {
 		return s
 	}
-	return string([]rune(s)[:limit-1]) + "…"
+	return string([]rune(s)[:limit-1]) + ellipsis
 }
 
 const redactedValue = "[redacted]"

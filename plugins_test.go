@@ -305,3 +305,26 @@ func TestMessageValues_OmitsEmptyDetail(t *testing.T) {
 	assert.Equal(t, "c", values["name"])
 	assert.NotContains(t, values, "detail")
 }
+
+func TestCleanText_KeepsOrdinaryFactsWhole(t *testing.T) {
+	huge := strings.Repeat("a", 1<<20)
+	labels := strings.Repeat("b", 1000)
+	result := Result{
+		Detail: strings.Repeat("c", maxDetailSize),
+		Facts:  map[Fact]any{"status": "pass", "labels": labels, "open": huge, "unexpected": huge},
+	}
+	cleanText(&result)
+
+	assert.Equal(t, strings.Repeat("c", maxDetailSize), result.Detail)
+	assert.Equal(t, "pass", result.Facts["status"])
+	assert.Equal(t, labels, result.Facts["labels"])
+
+	size := 0
+	for name, value := range result.Facts {
+		size += len(name) + len(value.(string))
+	}
+	assert.Equal(t, maxFactTextSize, size)
+	for _, name := range []Fact{"open", "unexpected"} {
+		assert.True(t, strings.HasSuffix(result.Facts[name].(string), "a…"))
+	}
+}

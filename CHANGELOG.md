@@ -13,6 +13,8 @@
   `http.healthcheck` checks if it's over 1 MiB
 - The API now limits the number of connections and concurrent calls when OIDC is
   enabled
+- Very long check details and text facts are now shortened, and invalid UTF-8 in
+  them is replaced
 
 ## 1.7.0 - 2026-12-26
 
