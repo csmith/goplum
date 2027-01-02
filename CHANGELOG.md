@@ -26,6 +26,8 @@
   and say that they timed out
 - `network.portscan` checks now fail if the address can't be resolved, instead of
   passing
+- Heartbeats can now report a failure, with an optional explanation, by adding
+  `/fail` to the URL
 - Warnings that a group has reached its `alert_limit` are no longer cut off long
   alerts, and are included in the body of emails
 - `twilio.call` alerts now shorten long text, instead of failing to send

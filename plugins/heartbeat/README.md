@@ -31,6 +31,16 @@ path of `/heartbeat/`, a service will send a HTTP GET to a URL like:
 
 Requests do not need any specific parameters, headers or payloads.
 
+Services can also report that they've failed, by adding `/fail` to the end of the URL. The body of
+the request can optionally contain a short plain text explanation, which is included in alerts:
+
+```shell
+$ curl --data "Disk full" https://example.com/heartbeat/bf7a7fa97f112bf949e6de4188d6a991/fail
+```
+
+The check then fails the next time it runs, without waiting for a heartbeat to be missed, and keeps
+failing until the next successful heartbeat.
+
 > **Tip:** You can generate a random ID using the command `openssl rand -hex 16`
 
 It is recommended that callers automatically retry if they do not get a `2xx` status code

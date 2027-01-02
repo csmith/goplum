@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"chameth.com/goplum"
 	xhttp "chameth.com/x/http"
@@ -87,12 +89,14 @@ func (r *receiver) ServeHTTP(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 
-	id := strings.ToLower(strings.TrimPrefix(request.URL.Path, r.path))
+	id, failed := strings.CutSuffix(strings.ToLower(strings.TrimPrefix(request.URL.Path, r.path)), "/fail")
 	if check, ok := r.checks[id]; ok {
-		slog.Debug("Received heartbeat")
-		check.mu.Lock()
-		check.received = time.Now()
-		check.mu.Unlock()
+		slog.Debug("Received heartbeat", "failed", failed)
+		detail := ""
+		if failed {
+			detail = readDetail(request.Body, id)
+		}
+		check.report(failed, detail)
 		writer.WriteHeader(http.StatusAccepted)
 		return
 	}
@@ -100,8 +104,21 @@ func (r *receiver) ServeHTTP(writer http.ResponseWriter, request *http.Request) 
 	writer.WriteHeader(http.StatusNotFound)
 }
 
+const maxDetailLength = 1000
+
+// readDetail gives as much of the text as could be read, so that a failure is still reported if there's a problem with
+// its detail. The sender may have included the heartbeat's URL in it, so the ID is removed.
+func readDetail(body io.Reader, id string) string {
+	// Read just enough to tell if there are too many characters, even if they all take up the maximum size.
+	b, _ := io.ReadAll(io.LimitReader(body, maxDetailLength*utf8.UTFMax+1))
+	text := strings.TrimSpace(strings.ToValidUTF8(string(b), "\uFFFD"))
+	text = regexp.MustCompile("(?i)"+regexp.QuoteMeta(id)).ReplaceAllLiteralString(text, "[redacted]")
+	return goplum.Truncate(text, maxDetailLength)
+}
+
 const (
-	// Age is the time.Duration since the last heartbeat. It's absent if no heartbeat has been received.
+	// Age is the time.Duration since the last heartbeat, including reports of failure. It's absent if no heartbeat has
+	// been received.
 	Age goplum.Fact = "chameth.com/goplum/plugins/heartbeat#age"
 
 	// MonitoringTime is the time.Duration since monitoring started. It's only present if no heartbeat has been received.
@@ -114,14 +131,16 @@ type ReceivedCheck struct {
 
 	plugin *Plugin
 
-	mu       sync.Mutex // guards created and received
+	mu       sync.Mutex // guards the fields below
 	created  time.Time
 	received time.Time
+	failed   bool // whether the last heartbeat reported a failure
+	detail   string
 }
 
 func (g *ReceivedCheck) Execute(_ context.Context) goplum.Result {
 	g.mu.Lock()
-	created, received := g.created, g.received
+	created, received, failed, detail := g.created, g.received, g.failed, g.detail
 	g.mu.Unlock()
 
 	if received.IsZero() {
@@ -140,7 +159,11 @@ func (g *ReceivedCheck) Execute(_ context.Context) goplum.Result {
 
 	delta := time.Since(received)
 	result := goplum.GoodResult()
-	if delta > g.Within {
+	if failed && detail != "" {
+		result = goplum.FailingResult("Failure reported: %s", detail)
+	} else if failed {
+		result = goplum.FailingResult("Failure reported")
+	} else if delta > g.Within {
 		result = goplum.FailingResult("No heartbeat received in %s", delta.Round(time.Second))
 	}
 	result.Facts = map[goplum.Fact]any{Age: delta}
@@ -173,6 +196,8 @@ func (g *ReceivedCheck) Validate() error {
 type SavedState struct {
 	Created  time.Time
 	Received time.Time
+	Failed   bool   `json:",omitempty"`
+	Detail   string `json:",omitempty"`
 }
 
 func (g *ReceivedCheck) Save() any {
@@ -181,6 +206,8 @@ func (g *ReceivedCheck) Save() any {
 	return SavedState{
 		Created:  g.created,
 		Received: g.received,
+		Failed:   g.failed,
+		Detail:   g.detail,
 	}
 }
 
@@ -192,4 +219,14 @@ func (g *ReceivedCheck) Restore(restorer func(any)) {
 	defer g.mu.Unlock()
 	g.created = state.Created
 	g.received = state.Received
+	g.failed = state.Failed
+	g.detail = state.Detail
+}
+
+func (g *ReceivedCheck) report(failed bool, detail string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.received = time.Now()
+	g.failed = failed
+	g.detail = detail
 }

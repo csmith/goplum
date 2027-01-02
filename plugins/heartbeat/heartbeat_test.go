@@ -3,10 +3,12 @@ package heartbeat
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -129,4 +131,116 @@ func TestReceivedCheck_Execute_reportsAge(t *testing.T) {
 			assert.Equal(t, map[goplum.Fact]any{Age: 90 * time.Second}, result.Facts)
 		},
 	)
+}
+
+func TestReceiver_ServeHTTP_reportsFailure(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+
+	tests := map[string]struct {
+		path     string
+		body     string
+		expected string
+	}{
+		"no body": {
+			"/fail",
+			"",
+			"Failure reported",
+		},
+		"body": {
+			"/fail",
+			" disk full\n",
+			"Failure reported: disk full",
+		},
+		"query string": {
+			"/fail?detail=ignored",
+			"",
+			"Failure reported",
+		},
+		"invalid UTF-8": {
+			"/fail",
+			"d\xe9j\xe0",
+			"Failure reported: d\uFFFDj\uFFFD",
+		},
+		"format verbs": {
+			"/fail",
+			"100%d",
+			"Failure reported: 100%d",
+		},
+		"heartbeat's ID": {
+			"/fail",
+			"curl /" + strings.ToUpper(id) + " failed",
+			"Failure reported: curl /[redacted] failed",
+		},
+		"long body": {
+			"/fail",
+			strings.Repeat("🎉", 5000),
+			"Failure reported: " + strings.Repeat("🎉", 999) + "…",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				p := &Plugin{}
+				check := newReceivedCheck(p, id)
+				require.NoError(t, check.Validate())
+				r := &receiver{path: "/heartbeat/", checks: p.checks}
+				send := func(path, body string) {
+					recorder := httptest.NewRecorder()
+					r.ServeHTTP(
+						recorder,
+						httptest.NewRequestWithContext(
+							t.Context(),
+							http.MethodPost,
+							"/heartbeat/"+id+path,
+							strings.NewReader(body),
+						),
+					)
+					assert.Equal(t, http.StatusAccepted, recorder.Code)
+				}
+
+				send(tt.path, tt.body)
+				result := check.Execute(t.Context())
+				assert.Equal(t, goplum.StateFailing, result.State)
+				assert.Equal(t, tt.expected, result.Detail)
+				assert.Contains(t, result.Facts, Age)
+
+				send("", "ignored")
+				result = check.Execute(t.Context())
+				assert.Equal(t, goplum.StateGood, result.State)
+				assert.Empty(t, result.Detail)
+			},
+		)
+	}
+}
+
+func TestReceiver_ServeHTTP_rejectsOtherPaths(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	p := &Plugin{}
+	check := newReceivedCheck(p, id)
+	require.NoError(t, check.Validate())
+	r := &receiver{path: "/heartbeat/", checks: p.checks}
+
+	for _, path := range []string{"fail", "ffff/fail", id + "/other", id + "/fail/fail"} {
+		recorder := httptest.NewRecorder()
+		r.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/heartbeat/"+path, nil))
+		assert.Equal(t, http.StatusNotFound, recorder.Code, path)
+	}
+	assert.True(t, check.received.IsZero())
+}
+
+func TestReceivedCheck_keepsFailureAcrossRestarts(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	check := newReceivedCheck(&Plugin{}, id)
+	check.report(true, "disk full")
+	saved, err := json.Marshal(check.Save())
+	require.NoError(t, err)
+
+	restored := newReceivedCheck(&Plugin{}, id)
+	restored.Restore(func(state any) { require.NoError(t, json.Unmarshal(saved, state)) })
+
+	result := restored.Execute(t.Context())
+	assert.Equal(t, goplum.StateFailing, result.State)
+	assert.Equal(t, "Failure reported: disk full", result.Detail)
 }
