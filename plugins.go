@@ -165,6 +165,17 @@ const (
 func cleanText(r *Result) {
 	r.Detail = shorten(strings.ToValidUTF8(r.Detail, "\uFFFD"), maxDetailSize)
 
+	for _, name := range slices.Sorted(maps.Keys(r.Facts)) {
+		if utf8.ValidString(string(name)) {
+			continue
+		}
+		cleaned := Fact(strings.ToValidUTF8(string(name), "\uFFFD"))
+		if _, exists := r.Facts[cleaned]; !exists {
+			r.Facts[cleaned] = r.Facts[name]
+		}
+		delete(r.Facts, name)
+	}
+
 	type textFact struct {
 		name  Fact
 		value string

@@ -431,7 +431,14 @@ func TestGrpcServer_GetChecksSendsValidText(t *testing.T) {
 		Name: "web",
 		Check: textCheck{
 			detail: "HTTP 500 Erreur g\xe9n\xe9rale",
-			facts:  map[Fact]any{"status": "d\xe9grad\xe9", "ok": "é"},
+			facts: map[Fact]any{
+				"status":      "d\xe9grad\xe9",
+				"ok":          "é",
+				"dur\xe9e":    int64(1),
+				"cl\xe9":      "invalid name",
+				"cl\uFFFD":    "valid name",
+				"caf\xe9\xe9": "first",
+			},
 		},
 		Config: &CheckSettings{Timeout: time.Second},
 	}
@@ -446,8 +453,18 @@ func TestGrpcServer_GetChecksSendsValidText(t *testing.T) {
 	result := check.LastResult()
 	assert.Equal(t, StateGood, result.State)
 	assert.Equal(t, "HTTP 500 Erreur g\uFFFDn\uFFFDrale", result.Detail)
-	assert.Equal(t, "d\uFFFDgrad\uFFFD", result.Facts["status"])
-	assert.Equal(t, "é", result.Facts["ok"])
+	delete(result.Facts, CheckTime)
+	assert.Equal(
+		t,
+		map[Fact]any{
+			"status":     "d\uFFFDgrad\uFFFD",
+			"ok":         "é",
+			"dur\uFFFDe": int64(1),
+			"cl\uFFFD":   "valid name",
+			"caf\uFFFD":  "first",
+		},
+		result.Facts,
+	)
 }
 
 func TestGrpcServer_GetChecksFitsInClientLimit(t *testing.T) {
