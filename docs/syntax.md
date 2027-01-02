@@ -116,7 +116,8 @@ file. Matching files are loaded in sorted order, and `include` can be used
 several times.
 
 A pattern containing wildcards may match nothing (e.g. an empty directory),
-but a plain path must be an existing file.
+but a plain path must be an existing file. Wildcards never match the main
+configuration file itself.
 
 Included files may contain checks, alerts, groups and plugins, but not
 `defaults` or `include`. All files are read before anything is configured,

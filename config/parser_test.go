@@ -84,6 +84,11 @@ func TestParser_RejectsTrailingWordAtEndOfFile(t *testing.T) {
 	}
 }
 
+func TestParser_SaysWhatIsMissingAtEndOfFile(t *testing.T) {
+	err := NewParser(strings.NewReader("check debug.random \"a\" {\n  interval = 30s\n")).Parse()
+	assert.EqualError(t, err, "unexpected end of file at line 3, expecting one of: end of block, identifier")
+}
+
 func TestParser_RejectsTopLevelOnlyBlocksInIncludedFiles(t *testing.T) {
 	tests := map[string]string{
 		"defaults": "check debug.random \"c\" {}\ndefaults {}\n",
@@ -160,6 +165,49 @@ func TestLoad_AllowsGlobWithNoMatches(t *testing.T) {
 	cfg, err := Load(filepath.Join(dir, "goplum.conf"))
 	require.NoError(t, err)
 	assert.Empty(t, cfg.CheckBlocks)
+}
+
+func TestLoad_IncludesFromDirectoryWithGlobCharacters(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), `a [old]*?\b`)
+	writeFile(t, dir, "goplum.conf", "include \"plain.conf\"\ninclude \"conf.d/*.conf\"\n")
+	writeFile(t, dir, "conf.d/a.conf", "check debug.random \"wildcard\" {}\n")
+
+	_, err := Load(filepath.Join(dir, "goplum.conf"))
+	require.ErrorContains(t, err, "plain.conf does not exist")
+
+	writeFile(t, dir, "plain.conf", "check debug.random \"plain\" {}\n")
+	cfg, err := Load(filepath.Join(dir, "goplum.conf"))
+	require.NoError(t, err)
+	require.Len(t, cfg.CheckBlocks, 2)
+	assert.Equal(t, "plain", cfg.CheckBlocks[0].Name)
+	assert.Equal(t, "wildcard", cfg.CheckBlocks[1].Name)
+}
+
+func TestLoad_WildcardsDoNotMatchMainFile(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "goplum.conf", "defaults {}\ninclude \"*.conf\"\n")
+	writeFile(t, dir, "checks.conf", "check debug.random \"c\" {}\n")
+
+	cfg, err := Load(filepath.Join(dir, "goplum.conf"))
+	require.NoError(t, err)
+	assert.Len(t, cfg.CheckBlocks, 1)
+
+	t.Chdir(dir)
+	cfg, err = Load("goplum.conf")
+	require.NoError(t, err)
+	assert.Len(t, cfg.CheckBlocks, 1)
+
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "directory.conf"), 0700))
+	_, err = Load(filepath.Join(dir, "goplum.conf"))
+	require.ErrorContains(t, err, "directory.conf")
+}
+
+func TestLoad_RejectsIncludingItselfByName(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "goplum.conf", "include \"goplum.conf\"\n")
+
+	_, err := Load(filepath.Join(dir, "goplum.conf"))
+	require.ErrorContains(t, err, "include not allowed in an included file at line 1")
 }
 
 func TestLoad_RejectsMissingLiteralInclude(t *testing.T) {

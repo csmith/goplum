@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Wildcards in `include` no longer match the main config file
+- Fix includes being skipped if the config file's directory has wildcard
+  characters in its name
+- Config files that end part way through a block now give a clearer error
 - Fix reminders arriving one check interval late when alerts are slow to send
 - Reminders suppressed by a group's `alert_limit` now wait for the next reminder
   interval, instead of taking the next available slot

@@ -23,7 +23,7 @@ func Load(path string) (*Config, error) {
 
 	res := main.Config
 	for _, include := range main.Includes {
-		files, err := resolveInclude(filepath.Dir(path), include.Pattern)
+		files, err := resolveInclude(path, include.Pattern)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %v", include.Position, err)
 		}
@@ -61,22 +61,49 @@ func parseFile(path string, included bool) (*Parser, error) {
 	return parser, nil
 }
 
-func resolveInclude(dir, pattern string) ([]string, error) {
+// resolveInclude finds the files that an include in the main config file refers to. Wildcards never match the main
+// file itself, so that it can sit alongside the files it includes.
+func resolveInclude(main, pattern string) ([]string, error) {
+	path, glob := pattern, pattern
 	if !filepath.IsAbs(pattern) {
-		pattern = filepath.Join(dir, pattern)
+		path = filepath.Join(filepath.Dir(main), pattern)
+		glob = filepath.Join(escapeGlob(filepath.Dir(main)), pattern)
 	}
 
-	matches, err := filepath.Glob(pattern)
+	if !strings.ContainsAny(pattern, `*?[\`) {
+		if _, err := os.Lstat(path); err != nil {
+			return nil, fmt.Errorf("included file %s does not exist", path)
+		}
+		return []string{path}, nil
+	}
+
+	matches, err := filepath.Glob(glob)
 	if err != nil {
-		return nil, fmt.Errorf("invalid include pattern %s: %v", pattern, err)
+		return nil, fmt.Errorf("invalid include pattern %s: %v", path, err)
 	}
 
-	if len(matches) == 0 && !strings.ContainsAny(pattern, `*?[\`) {
-		return nil, fmt.Errorf("included file %s does not exist", pattern)
+	mainInfo, err := os.Stat(main)
+	if err != nil {
+		return nil, err
 	}
+	matches = slices.DeleteFunc(
+		matches,
+		func(match string) bool {
+			info, err := os.Stat(match)
+			return err == nil && os.SameFile(info, mainInfo)
+		},
+	)
 
 	slices.Sort(matches)
 	return matches, nil
+}
+
+// escapeGlob uses character classes instead of backslashes, as those separate directories on Windows.
+func escapeGlob(path string) string {
+	if filepath.Separator != '\\' {
+		path = strings.ReplaceAll(path, `\`, `\\`)
+	}
+	return strings.NewReplacer("[", "[[]", "*", "[*]", "?", "[?]").Replace(path)
 }
 
 type Config struct {
@@ -413,10 +440,6 @@ func (p *Parser) take(classes ...tokenClass) (*token, error) {
 		return t, nil
 	}
 
-	if t.Class == tokenEOF {
-		return nil, io.EOF
-	}
-
 	return nil, unexpected(t, classes...)
 }
 
@@ -424,6 +447,14 @@ func unexpected(token *token, expected ...tokenClass) error {
 	names := make([]string, len(expected))
 	for i := range expected {
 		names[i] = tokenNames[expected[i]]
+	}
+
+	if token.Class == tokenEOF {
+		return fmt.Errorf(
+			"unexpected end of file at line %d, expecting one of: %s",
+			token.Line,
+			strings.Join(names, ", "),
+		)
 	}
 
 	return fmt.Errorf(
