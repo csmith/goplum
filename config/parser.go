@@ -68,7 +68,7 @@ func resolveInclude(main, pattern string) ([]string, error) {
 		glob = filepath.Join(escapeGlob(filepath.Dir(main)), pattern)
 	}
 
-	if !strings.ContainsAny(pattern, `*?[\`) {
+	if !hasWildcards(pattern) {
 		if _, err := os.Lstat(path); err != nil {
 			return nil, fmt.Errorf("included file %s does not exist", path)
 		}
@@ -94,6 +94,11 @@ func resolveInclude(main, pattern string) ([]string, error) {
 
 	slices.Sort(matches)
 	return matches, nil
+}
+
+// hasWildcards allows for backslashes, which separate directories on Windows and escape characters elsewhere.
+func hasWildcards(pattern string) bool {
+	return strings.ContainsAny(pattern, "*?[") || (filepath.Separator != '\\' && strings.Contains(pattern, `\`))
 }
 
 // escapeGlob uses character classes instead of backslashes, as those separate directories on Windows.

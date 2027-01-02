@@ -4,6 +4,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -168,7 +170,11 @@ func TestLoad_AllowsGlobWithNoMatches(t *testing.T) {
 }
 
 func TestLoad_IncludesFromDirectoryWithGlobCharacters(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), `a [old]*?\b`)
+	name := "a [old] b"
+	if runtime.GOOS != "windows" {
+		name += `*?\`
+	}
+	dir := filepath.Join(t.TempDir(), name)
 	writeFile(t, dir, "goplum.conf", "include \"plain.conf\"\ninclude \"conf.d/*.conf\"\n")
 	writeFile(t, dir, "conf.d/a.conf", "check debug.random \"wildcard\" {}\n")
 
@@ -204,10 +210,22 @@ func TestLoad_WildcardsDoNotMatchMainFile(t *testing.T) {
 
 func TestLoad_RejectsIncludingItselfByName(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, dir, "goplum.conf", "include \"goplum.conf\"\n")
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "conf.d"), 0700))
+
+	separator := string(filepath.Separator)
+	for _, path := range []string{"goplum.conf", "conf.d" + separator + ".." + separator + "goplum.conf"} {
+		writeFile(t, dir, "goplum.conf", "include "+strconv.Quote(path)+"\n")
+		_, err := Load(filepath.Join(dir, "goplum.conf"))
+		require.ErrorContains(t, err, "include not allowed in an included file at line 1", path)
+	}
+}
+
+func TestLoad_RejectsMissingIncludeInSubdirectory(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "goplum.conf", "include "+strconv.Quote("conf.d"+string(filepath.Separator)+"checks.conf")+"\n")
 
 	_, err := Load(filepath.Join(dir, "goplum.conf"))
-	require.ErrorContains(t, err, "include not allowed in an included file at line 1")
+	require.ErrorContains(t, err, "checks.conf does not exist")
 }
 
 func TestLoad_RejectsMissingLiteralInclude(t *testing.T) {
