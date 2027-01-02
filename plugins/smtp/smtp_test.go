@@ -394,3 +394,13 @@ func TestSendAlert_ListsSettingsInBody(t *testing.T) {
 		"Check config:\r\n\tat_least = 0.5\r\n\tauth.password = [redacted]\r\n\tquery = up\r\n\r\n",
 	)
 }
+
+func TestSendAlert_KeepsWarningWithLongPrefix(t *testing.T) {
+	const warning = "[GROUP ALERT LIMIT REACHED: web]"
+
+	subject := SendAlert{SubjectPrefix: strings.Repeat("p", 180)}.subject(
+		goplum.AlertDetails{Text: strings.Repeat("a", 300) + " " + warning, Warning: warning},
+	)
+	assert.Len(t, []rune(subject), 200)
+	assert.True(t, strings.HasSuffix(subject, "a… "+warning), subject)
+}

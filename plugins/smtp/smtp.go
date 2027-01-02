@@ -140,20 +140,15 @@ func mailbox(configured string) (header, envelope string) {
 
 const (
 	maxSubjectLength = 200
-	minSubjectText   = 100 // even if a long prefix means it's then cut off
+	minSubjectText   = 100 // a long prefix is shortened to leave room for this
 )
 
 var lineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
 
 // subject fits on a single header line. The full check detail is still available in the message body.
 func (s SendAlert) subject(details goplum.AlertDetails) string {
-	return goplum.Truncate(
-		lineBreaks.Replace(
-			s.SubjectPrefix+
-				details.ShortText(max(maxSubjectLength-utf8.RuneCountInString(s.SubjectPrefix), minSubjectText)),
-		),
-		maxSubjectLength,
-	)
+	text := details.ShortText(max(maxSubjectLength-utf8.RuneCountInString(s.SubjectPrefix), minSubjectText))
+	return lineBreaks.Replace(goplum.Truncate(s.SubjectPrefix, maxSubjectLength-utf8.RuneCountInString(text)) + text)
 }
 
 func (s SendAlert) body(details goplum.AlertDetails) string {

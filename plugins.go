@@ -249,27 +249,38 @@ type AlertDetails struct {
 	Message string `json:"message,omitempty"`
 }
 
-// minTextWithWarning is how much of the alert text must survive for a warning to be kept in a limited message.
+// minTextWithWarning is how much of the alert text must survive for a warning to be kept whole in a limited message.
 const minTextWithWarning = 30
 
 // minTextWithLink is how much of the alert text must survive for a link to be worth including in a limited message.
 const minTextWithLink = 100
 
-// ShortText returns Text, shortened to at most limit characters. Warning is kept, unless it's too long or limit is too
-// small for it to fit alongside a useful amount of text.
+// compactWarning replaces Warning when there isn't room for the names of the groups.
+const compactWarning = "[GROUP ALERT LIMIT REACHED]"
+
+// ShortText returns Text, shortened to at most limit characters. If there's a Warning it's kept, without the names of
+// the groups if they'd leave too little room for the rest of the text.
 func (d AlertDetails) ShortText(limit int) string {
 	text, ok := strings.CutSuffix(d.Text, " "+d.Warning)
-	room := limit - utf8.RuneCountInString(d.Warning) - 1
-	if !ok || d.Warning == "" || room < minTextWithWarning {
+	if !ok || d.Warning == "" || utf8.RuneCountInString(d.Text) <= limit {
 		return Truncate(d.Text, limit)
 	}
-	return Truncate(text, room) + " " + d.Warning
+
+	warning := d.Warning
+	if !d.fitsWarning(limit) {
+		warning = compactWarning
+	}
+	room := limit - utf8.RuneCountInString(warning) - 1
+	if room < 1 {
+		return Truncate(d.Text, limit)
+	}
+	return Truncate(text, room) + " " + warning
 }
 
 // TextWithLink returns Text, followed by Link on its own line if there is one.
 //
 // If limit is positive the result is at most limit characters. Text is shortened to make room for Link, unless that
-// would leave too little of it, in which case Link is omitted.
+// would leave too little of it or mean leaving details out of Warning, in which case Link is omitted.
 func (d AlertDetails) TextWithLink(limit int) string {
 	suffix := ""
 	if d.Link != "" {
@@ -281,11 +292,15 @@ func (d AlertDetails) TextWithLink(limit int) string {
 	}
 
 	room := limit - utf8.RuneCountInString(suffix)
-	if room < minTextWithLink {
+	if room < minTextWithLink || (d.fitsWarning(limit) && !d.fitsWarning(room)) {
 		return d.ShortText(limit)
 	}
 
 	return d.ShortText(room) + suffix
+}
+
+func (d AlertDetails) fitsWarning(limit int) bool {
+	return utf8.RuneCountInString(d.Text) <= limit || limit-utf8.RuneCountInString(d.Warning)-1 >= minTextWithWarning
 }
 
 // Truncate shortens s to at most limit characters, which must be positive, ending it with an ellipsis if anything

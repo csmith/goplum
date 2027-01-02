@@ -186,11 +186,32 @@ func TestAlertDetails_TextWithLink(t *testing.T) {
 			limit:    200,
 			expected: strings.Repeat("a", 138) + "… " + warning + "\n" + link,
 		},
-		"warning too long to keep": {
+		"compact warning when names don't fit": {
 			text:     strings.Repeat("a", 300) + " " + longWarning,
 			warning:  longWarning,
 			limit:    200,
-			expected: strings.Repeat("a", 199) + "…",
+			expected: strings.Repeat("a", 171) + "… [GROUP ALERT LIMIT REACHED]",
+		},
+		"compact warning with link": {
+			text:     strings.Repeat("a", 300) + " " + longWarning,
+			link:     link,
+			warning:  longWarning,
+			limit:    200,
+			expected: strings.Repeat("a", 143) + "… [GROUP ALERT LIMIT REACHED]\n" + link,
+		},
+		"link omitted to keep whole warning": {
+			text:     strings.Repeat("a", 300) + " " + longWarning[:150],
+			link:     link,
+			warning:  longWarning[:150],
+			limit:    200,
+			expected: strings.Repeat("a", 48) + "… " + longWarning[:150],
+		},
+		"link omitted when text and warning only fit without it": {
+			text:     "alert " + longWarning,
+			link:     link,
+			warning:  longWarning,
+			limit:    200,
+			expected: "alert " + longWarning,
 		},
 	}
 
