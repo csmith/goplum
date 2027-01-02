@@ -7,6 +7,7 @@
   interval, instead of taking the next available slot
 - Warnings that a group has reached its `alert_limit` are no longer cut off long
   alerts, and are included in the body of emails
+- `twilio.call` alerts now shorten long text, instead of failing to send
 - Alerts that fail to send no longer count towards a group's `alert_limit`
 - Alerts sent over HTTP now only follow 307 and 308 redirects, and treat any
   other redirect as a failure to send

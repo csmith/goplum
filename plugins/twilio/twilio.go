@@ -15,8 +15,6 @@ import (
 	"chameth.com/goplum/internal"
 )
 
-const maxSmsLength = 1600
-
 var client = http.Client{Timeout: 20 * time.Second, CheckRedirect: internal.FollowPOSTRedirects}
 
 type Plugin struct{}
@@ -63,29 +61,22 @@ func (b BaseAlert) Validate() error {
 	return nil
 }
 
-type SmsAlert struct {
-	BaseAlert `config:",squash"`
-}
+func (b BaseAlert) post(resource string, values url.Values) error {
+	values.Set("To", b.To)
+	values.Set("From", b.From)
 
-func (s SmsAlert) Send(details goplum.AlertDetails) error {
 	req, err := http.NewRequestWithContext(
 		context.Background(),
 		http.MethodPost,
-		fmt.Sprintf("https://api.twilio.com/2010-04-01/Accounts/%s/Messages.json", s.Sid),
-		strings.NewReader(
-			url.Values{
-				"To":   []string{s.To},
-				"From": []string{s.From},
-				"Body": []string{details.TextWithLink(maxSmsLength)},
-			}.Encode(),
-		),
+		fmt.Sprintf("https://api.twilio.com/2010-04-01/Accounts/%s/%s.json", b.Sid, resource),
+		strings.NewReader(values.Encode()),
 	)
 	if err != nil {
 		return err
 	}
 
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-	req.SetBasicAuth(s.Sid, s.Token)
+	req.SetBasicAuth(b.Sid, b.Token)
 	res, err := client.Do(req)
 	if err != nil {
 		return internal.WithoutURL(err)
@@ -99,6 +90,22 @@ func (s SmsAlert) Send(details goplum.AlertDetails) error {
 
 	return nil
 }
+
+const maxSmsLength = 1600
+
+type SmsAlert struct {
+	BaseAlert `config:",squash"`
+}
+
+func (s SmsAlert) Send(details goplum.AlertDetails) error {
+	return s.post("Messages", url.Values{
+		"Body": []string{details.TextWithLink(maxSmsLength)},
+	})
+}
+
+// maxCallLength keeps calls to a reasonable length. It's also well within Twilio's limit of 4000 characters of TwiML,
+// even if every character needs escaping.
+const maxCallLength = 600
 
 type CallAlert struct {
 	BaseAlert `config:",squash"`
@@ -106,38 +113,14 @@ type CallAlert struct {
 
 func (c CallAlert) Send(details goplum.AlertDetails) error {
 	var b bytes.Buffer
-	if err := xml.EscapeText(&b, []byte(details.Text)); err != nil {
+	if err := xml.EscapeText(&b, []byte(details.ShortText(maxCallLength))); err != nil {
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(
-		context.Background(),
-		http.MethodPost,
-		fmt.Sprintf("https://api.twilio.com/2010-04-01/Accounts/%s/Calls.json", c.Sid),
-		strings.NewReader(
-			url.Values{
-				"To":    []string{c.To},
-				"From":  []string{c.From},
-				"Twiml": []string{fmt.Sprintf("<Response><Say>Go plum alert: %s</Say></Response>", b.String())},
-			}.Encode(),
-		),
+	return c.post(
+		"Calls",
+		url.Values{
+			"Twiml": []string{fmt.Sprintf("<Response><Say>Go plum alert: %s</Say></Response>", b.String())},
+		},
 	)
-	if err != nil {
-		return err
-	}
-
-	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-	req.SetBasicAuth(c.Sid, c.Token)
-	res, err := client.Do(req)
-	if err != nil {
-		return internal.WithoutURL(err)
-	}
-
-	defer res.Body.Close()
-
-	if res.StatusCode >= 300 {
-		return fmt.Errorf("bad response from Twilio: HTTP %d", res.StatusCode)
-	}
-
-	return nil
 }

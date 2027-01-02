@@ -70,6 +70,44 @@ func TestCallAlert_DoesNotReadOutLink(t *testing.T) {
 	assert.NotContains(t, form.Get("Twiml"), "example.com")
 }
 
+func TestCallAlert_KeepsTwimlWithinLimit(t *testing.T) {
+	form := captureForm(t)
+
+	require.NoError(t, CallAlert{}.Send(goplum.AlertDetails{Text: strings.Repeat("\"", 5000)}))
+
+	twiml := form.Get("Twiml")
+	assert.LessOrEqual(t, utf8.RuneCountInString(twiml), 4000)
+	assert.Equal(t, 599, strings.Count(twiml, "&#34;"))
+	assert.True(t, strings.HasSuffix(twiml, "…</Say></Response>"), twiml)
+}
+
+func TestAlerts_PostToTheirOwnEndpoints(t *testing.T) {
+	var got *http.Request
+	old := client.Transport
+	client.Transport = roundTripFunc(
+		func(r *http.Request) (*http.Response, error) {
+			got = r
+			return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody}, r.ParseForm()
+		},
+	)
+	defer func() { client.Transport = old }()
+
+	base := BaseAlert{To: "+2", From: "+1", Sid: "sid", Token: "token"}
+	for resource, alert := range map[string]goplum.Alert{
+		"Messages": SmsAlert{BaseAlert: base},
+		"Calls":    CallAlert{BaseAlert: base},
+	} {
+		require.NoError(t, alert.Send(goplum.AlertDetails{Text: "test"}))
+
+		assert.Equal(t, "https://api.twilio.com/2010-04-01/Accounts/sid/"+resource+".json", got.URL.String())
+		assert.Equal(t, "+2", got.PostForm.Get("To"))
+		assert.Equal(t, "+1", got.PostForm.Get("From"))
+		username, password, _ := got.BasicAuth()
+		assert.Equal(t, "sid", username)
+		assert.Equal(t, "token", password)
+	}
+}
+
 func TestAlerts_RejectRedirectToGet(t *testing.T) {
 	old := client.Transport
 	client.Transport = roundTripFunc(
