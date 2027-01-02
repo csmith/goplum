@@ -18,6 +18,10 @@
 - `snmp.int` checks with `at_least` above `at_most` are now rejected when loading
   the config
 - Fix `smtp.send` alerts showing memory addresses for some check settings
+- Unknown settings in nested blocks such as `auth` are now rejected when loading
+  the config, as are durations given for numbers or text, and unquoted booleans
+  given for text
+- Fix `prometheus.query` checks failing for several minutes after a network change
 - Warnings that a group has reached its `alert_limit` are no longer cut off long
   alerts, and are included in the body of emails
 - `twilio.call` alerts now shorten long text, instead of failing to send

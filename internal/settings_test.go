@@ -43,6 +43,152 @@ func TestDecodeSettings_Durations(t *testing.T) {
 	}
 }
 
+func TestDecodeSettings_Conversions(t *testing.T) {
+	tests := map[string]struct {
+		settings map[string]any
+		wantErr  string
+	}{
+		"duration as integer": {
+			map[string]any{"int": time.Hour},
+			"expected a number, got the duration 1h0m0s",
+		},
+		"duration as optional number": {
+			map[string]any{"float": time.Hour},
+			"expected a number, got the duration 1h0m0s",
+		},
+		"duration as string": {
+			map[string]any{"text": time.Hour},
+			"expected a quoted string, got the duration 1h0m0s",
+		},
+		"boolean as string": {
+			map[string]any{"text": true},
+			"expected a quoted string, got the boolean true",
+		},
+		"boolean in list": {
+			map[string]any{
+				"list": []any{false},
+			},
+			"expected a quoted string, got the boolean false",
+		},
+		"boolean as list": {
+			map[string]any{"list": true},
+			"expected a quoted string, got the boolean true",
+		},
+		"numbers as strings": {
+			map[string]any{
+				"text": 5,
+				"list": []any{1.5},
+			},
+			"",
+		},
+		"numbers as numbers": {
+			map[string]any{"int": 5, "float": 3},
+			"",
+		},
+		"single value as list": {
+			map[string]any{"list": "a"},
+			"",
+		},
+		"empty list": {
+			map[string]any{"list": []any(nil)},
+			"",
+		},
+		"booleans": {
+			map[string]any{"bool": true},
+			"",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				var dst struct {
+					Int   int64
+					Float *float64
+					Text  string
+					List  []string
+					Bool  bool
+				}
+				err := DecodeSettings(&tt.settings, &dst)
+				if tt.wantErr == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, tt.wantErr)
+				}
+			},
+		)
+	}
+}
+
+func TestDecodeSettings_UnknownKeys(t *testing.T) {
+	type credentials struct {
+		Username string
+	}
+	type check struct {
+		Url  string
+		Auth credentials
+	}
+	type common struct {
+		Interval time.Duration
+	}
+
+	tests := map[string]struct {
+		settings map[string]any
+		unknown  string
+	}{
+		"all known": {
+			settings: map[string]any{
+				"url":      "a",
+				"interval": time.Hour,
+				"auth":     map[string]any{"username": "b"},
+			},
+		},
+		"different case": {
+			settings: map[string]any{
+				"AUTH": map[string]any{"USERNAME": "b"},
+			},
+		},
+		"unknown": {
+			map[string]any{"url": "a", "typo": 1},
+			"typo",
+		},
+		"unknown block": {
+			map[string]any{
+				"typo": map[string]any{"username": "b"},
+			},
+			"typo",
+		},
+		"nested": {
+			map[string]any{
+				"auth": map[string]any{"username": "b", "pasword": "c"},
+			},
+			"pasword",
+		},
+		"nested in block with different case": {
+			map[string]any{
+				"AUTH": map[string]any{"pasword": "c"},
+			},
+			"pasword",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				err := DecodeSettings(&tt.settings, &check{}, &common{})
+				if tt.unknown == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, "unknown configuration key: ")
+					require.ErrorContains(t, err, tt.unknown)
+				}
+			},
+		)
+	}
+}
+
 func TestFlattenSettings(t *testing.T) {
 	type Base struct {
 		Url string

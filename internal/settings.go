@@ -17,7 +17,7 @@ import (
 )
 
 func DecodeSettings(src *map[string]any, targets ...any) error {
-	unused := make(map[string]int)
+	unused := make([][]string, len(targets))
 
 	for i := range targets {
 		dst := targets[i]
@@ -29,7 +29,7 @@ func DecodeSettings(src *map[string]any, targets ...any) error {
 				TagName:          "config",
 				Metadata:         &metadata,
 				Result:           dst,
-				DecodeHook:       requireDurationUnits,
+				DecodeHook:       mapstructure.ComposeDecodeHookFunc(requireDurationUnits, rejectMisleadingTypes),
 			},
 		)
 		if err != nil {
@@ -40,18 +40,27 @@ func DecodeSettings(src *map[string]any, targets ...any) error {
 			return err
 		}
 
-		for _, val := range metadata.Unused {
-			unused[val]++
-		}
+		unused[i] = metadata.Unused
 	}
 
-	for key, count := range unused {
-		if count == len(targets) {
+	for _, key := range slices.Sorted(slices.Values(slices.Concat(unused...))) {
+		if !slices.ContainsFunc(unused, func(keys []string) bool { return !coversKey(keys, key) }) {
 			return fmt.Errorf("unknown configuration key: %s", key)
 		}
 	}
 
 	return nil
+}
+
+// coversKey checks whether keys has the given key or one that it's nested in. Targets that don't know about a block
+// only list the block itself as unused, and not the keys in it.
+func coversKey(keys []string, key string) bool {
+	return slices.ContainsFunc(
+		keys,
+		func(k string) bool {
+			return strings.EqualFold(k, key) || strings.HasPrefix(strings.ToLower(key), strings.ToLower(k)+".")
+		},
+	)
 }
 
 // FlattenSettings is the reverse of DecodeSettings: it returns the settings in a struct by the names used for them in
@@ -105,6 +114,23 @@ func requireDurationUnits(from, to reflect.Type, data any) (any, error) {
 		return nil, fmt.Errorf("expected a duration with units, such as 30s, got %v", data)
 	}
 	return data, nil
+}
+
+// rejectMisleadingTypes stops durations being used as a number of nanoseconds, and booleans as the text "1" or "0".
+func rejectMisleadingTypes(from, to reflect.Type, data any) (any, error) {
+	isText := to.Kind() == reflect.String
+	isNumber := to.Kind() >= reflect.Int && to.Kind() <= reflect.Float64
+
+	switch {
+	case from == reflect.TypeFor[time.Duration]() && isText:
+		return nil, fmt.Errorf("expected a quoted string, got the duration %v", data)
+	case from == reflect.TypeFor[time.Duration]() && from != to && isNumber:
+		return nil, fmt.Errorf("expected a number, got the duration %v", data)
+	case from.Kind() == reflect.Bool && isText:
+		return nil, fmt.Errorf("expected a quoted string, got the boolean %v", data)
+	default:
+		return data, nil
+	}
 }
 
 // ValidateHTTPURL checks a URL setting is an absolute http or https URL. Errors don't include the URL, as it may
