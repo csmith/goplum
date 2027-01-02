@@ -162,14 +162,13 @@ func (b BaseCheck) do(req *http.Request, facts map[goplum.Fact]any) (*http.Respo
 	return r, nil
 }
 
-// readLimited calls read with the response's body, which fails once it's over the limit. Limits apply after
-// decompression. If the body was too big, the returned error says so in place of any error from read.
-func readLimited(r *http.Response, limit int64, read func(io.Reader) error) error {
-	err := read(http.MaxBytesReader(nil, r.Body, limit))
+// readLimited reads the whole of the response's body, or fails if it's over the limit after decompression.
+func readLimited(r *http.Response, limit int64) ([]byte, error) {
+	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, limit))
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return fmt.Errorf("body is larger than %d MiB", limit>>20)
+		return nil, fmt.Errorf("body is larger than %d MiB", limit>>20)
 	}
-	return err
+	return body, err
 }
 
 const maxContentSize = 10 << 20
@@ -220,15 +219,7 @@ func (g GetCheck) execute(ctx context.Context, facts map[goplum.Fact]any) goplum
 	}
 
 	if len(g.Content) > 0 {
-		var content []byte
-		err := readLimited(
-			r,
-			maxContentSize,
-			func(body io.Reader) (err error) {
-				content, err = io.ReadAll(body)
-				return err
-			},
-		)
+		content, err := readLimited(r, maxContentSize)
 		if err != nil {
 			return goplum.FailingResult("Error reading response body: %v", err)
 		}
@@ -302,7 +293,10 @@ func (h HealthCheck) execute(ctx context.Context, facts map[goplum.Fact]any) gop
 	}
 
 	res := &healthResponse{}
-	err = readLimited(r, maxHealthSize, func(body io.Reader) error { return json.NewDecoder(body).Decode(res) })
+	body, err := readLimited(r, maxHealthSize)
+	if err == nil {
+		err = json.NewDecoder(bytes.NewReader(body)).Decode(res)
+	}
 	if res.Status != "" {
 		facts[Status] = res.Status
 	}

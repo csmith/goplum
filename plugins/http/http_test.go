@@ -537,6 +537,14 @@ func TestChecks_LimitDecompressedBodySize(t *testing.T) {
 			goplum.StateGood, content,
 		},
 		{
+			"health at limit with trailing space", healthCheck, health, maxHealthSize, "",
+			goplum.StateGood, content,
+		},
+		{
+			"health over limit with trailing space", healthCheck, health, maxHealthSize + 1, "",
+			goplum.StateFailing, "Error decoding response (HTTP 200 OK): body is larger than 1 MiB",
+		},
+		{
 			"health over limit", healthCheck, "", maxHealthSize + 1, health,
 			goplum.StateFailing, "Error decoding response (HTTP 200 OK): body is larger than 1 MiB",
 		},
@@ -563,6 +571,9 @@ func TestChecks_LimitDecompressedBodySize(t *testing.T) {
 				result := tt.check(server.URL).Execute(t.Context())
 				assert.Equal(t, tt.state, result.State)
 				assert.Equal(t, tt.detail, result.Detail)
+				if tt.state == goplum.StateFailing {
+					assert.NotContains(t, result.Facts, Status)
+				}
 			},
 		)
 	}
