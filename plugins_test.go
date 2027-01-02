@@ -301,7 +301,6 @@ func TestFormatValue(t *testing.T) {
 		"infinity":         {math.Inf(-1), "-Inf"},
 		"hours":            {26*time.Hour + 1234*time.Millisecond, "26h0m1s"},
 		"milliseconds":     {12345678 * time.Nanosecond, "12.35ms"},
-		"integers":         {[]int{80, 443}, "80, 443"},
 		"negative":         {-90*time.Second - time.Millisecond, "-1m30s"},
 	}
 
@@ -313,6 +312,10 @@ func TestFormatValue(t *testing.T) {
 			},
 		)
 	}
+}
+
+func TestFormatValue_JoinsIntegers(t *testing.T) {
+	assert.Equal(t, "80, 443", formatValue([]int{80, 443}))
 }
 
 func TestExpandMessage_ReportsMissingValues(t *testing.T) {

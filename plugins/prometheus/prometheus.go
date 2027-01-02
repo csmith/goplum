@@ -104,6 +104,8 @@ func (p *Plugin) Validate() error {
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = tlsConfig
+	// A reused HTTP/2 connection can stop working without being closed, and would then fail every query for minutes.
+	transport.DisableKeepAlives = true
 	p.client = &http.Client{Transport: transport}
 	return nil
 }
@@ -272,7 +274,7 @@ func (q QueryCheck) execute(ctx context.Context, facts map[goplum.Fact]any) gopl
 	maps.Copy(req.Header, q.plugin.headers)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if len(req.Header["Idempotency-Key"]) == 0 {
-		// Queries are read-only, so tell net/http they're safe to replay if a pooled connection turns out to be closed.
+		// Queries are read-only, so tell net/http they're safe to replay if the server closes the connection.
 		// An empty slice isn't sent to the server.
 		req.Header["Idempotency-Key"] = []string{}
 	}
